@@ -141,7 +141,7 @@ class PrismVisibility extends StatelessWidget {
 
 /// Expose le [SpecForgePageVisibilityController] à l'ensemble de l'arbre de
 /// widgets afin que chaque page configurable s'adapte en temps réel aux
-/// réglages de l'onglet « Configuration Page en cours ».
+/// réglages de la rubrique « Page en cours ».
 class SpecForgePageVisibilityScope
     extends InheritedNotifier<SpecForgePageVisibilityController> {
   /// Crée une portée reliée à [controller].

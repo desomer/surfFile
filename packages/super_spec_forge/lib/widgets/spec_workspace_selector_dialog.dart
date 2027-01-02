@@ -149,7 +149,7 @@ class _SpecWorkspaceSelectorDialogState
 
 /// Contenu réutilisable permettant de basculer vers un autre dossier Workspace
 /// Git ou d'en initialiser un nouveau (utilisé dans [SpecWorkspaceSelectorDialog]
-/// et dans l'onglet Workspace de `SpecForgeSettingsDialog`).
+/// et dans la rubrique Workspace de `SpecForgeSettingsDialog`).
 class SpecWorkspaceSelectorContent extends StatefulWidget {
   /// Crée le panneau de sélection de workspace connecté au [controller].
   const SpecWorkspaceSelectorContent({

@@ -13,7 +13,6 @@ import '../../models/domain_iteration_snapshot.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
-import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
 const String _kMenuActionDisableBaseline = '_disable_baseline_';
@@ -238,14 +237,16 @@ Widget _buildStyledPill({
       spacing: 4,
       children: [
         if (icon != null) Icon(icon, size: iconSize, color: foregroundColor),
-        Text(
-          label,
-          style: TextStyle(
-            color: foregroundColor,
-            fontSize: fontSize,
-            fontWeight: FontWeight.w600,
-            height: 1.15,
-            fontFeatures: const [FontFeature.tabularFigures()],
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: foregroundColor,
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+              height: 1.15,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ],
@@ -767,7 +768,7 @@ class EvolutionDriftBadge extends StatelessWidget {
 }
 
 /// Puce d'action 1-clic proposant l'incrément sémantique recommandé
-/// (`Bump vX.Y.Z → vA.B.C`) lorsqu'un artefact a évolué sans changement de version.
+/// (« Passer en vA.B.C ») lorsqu'un artefact a évolué sans changement de version.
 class SemVerBumpActionChip extends StatelessWidget {
   /// Crée une puce d'incrément SemVer pour [report].
   const SemVerBumpActionChip({
@@ -796,8 +797,7 @@ class SemVerBumpActionChip extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final palette = _paletteForSemVerBump(currentReport.effectiveBump, colors);
     final label =
-        'Bump v${currentReport.currentVersion} → '
-        'v${currentReport.recommendedVersion} '
+        'Passer en v${currentReport.recommendedVersion} '
         '(${currentReport.effectiveBump.shortLabel})';
 
     return Tooltip(
@@ -1468,300 +1468,264 @@ class ArtifactEvolutionDiffDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final statePalette = _paletteForState(
-      report.state,
-      report.effectiveBump,
-      colors,
-    );
-    final bumpPalette = _paletteForSemVerBump(report.effectiveBump, colors);
-    final groupedChanges = _groupedDirectChanges();
-    final canApplyBump =
+    final groups = _groupedDirectChanges();
+    final canApply =
         report.needsVersionBump && onApplyRecommendedVersion != null;
+    final baseline = baselineLabel?.trim() ?? '';
+    final subtitle = report.subtitle.trim();
+    void close() => Navigator.pop(context);
 
-    return AlertDialog(
-      insetPadding: const EdgeInsets.all(20),
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _buildStyledPill(
-                label: report.kind.label,
-                icon: _iconForArtifactKind(report.kind),
-                backgroundColor: colors.surfaceContainerHighest,
-                foregroundColor: colors.onSurface,
-                borderColor: colors.outlineVariant,
-                compact: true,
-              ),
-              if (report.valueObjectScope == ValueObjectScope.shared)
-                _buildStyledPill(
-                  label: 'Shared Kernel',
-                  backgroundColor: colors.tertiaryContainer,
-                  foregroundColor: colors.onTertiaryContainer,
-                  borderColor: colors.tertiary.withValues(alpha: 0.35),
-                  compact: true,
+    return WizardDialog(
+      key: const ValueKey('artifact-diff-dialog'),
+      icon: _iconForArtifactKind(report.kind),
+      title: 'Qu’est-ce qui change dans ${report.name} ?',
+      subtitle: [
+        report.kind.label,
+        if (subtitle.isNotEmpty) subtitle,
+        if (report.valueObjectScope == ValueObjectScope.shared)
+          'partagé entre domaines',
+        if (baseline.isNotEmpty) 'depuis « $baseline »',
+      ].join(' · '),
+      maxWidth: 820,
+      maxHeight: 720,
+      fillHeight: false,
+      onClose: close,
+      bodyBuilder: (context, _) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildSummary(context),
+            for (final MapEntry(key: category, value: entries)
+                in groups.entries) ...[
+              _buildSectionTitle(context, '$category (${entries.length})'),
+              WizardCard(
+                onTap: null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, entry) in entries.indexed) ...[
+                      if (index > 0) const Divider(height: 17),
+                      _buildChange(context, entry),
+                    ],
+                  ],
                 ),
-              Text(
-                report.name,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
               ),
-              _buildStyledPill(
-                key: const ValueKey('artifact-diff-version-range'),
-                label:
-                    'v${report.baselineVersion ?? '—'} → v${report.currentVersion}',
-                backgroundColor: colors.surfaceContainer,
-                foregroundColor: colors.onSurfaceVariant,
-                borderColor: colors.outlineVariant,
-                compact: true,
-              ),
-              _buildStyledPill(
-                key: const ValueKey('artifact-diff-state-badge'),
-                label: report.state.label,
-                backgroundColor: statePalette.bg,
-                foregroundColor: statePalette.fg,
-                borderColor: statePalette.border,
-                compact: true,
-              ),
-              if (report.effectiveBump.hasChange)
-                _buildStyledPill(
-                  key: const ValueKey('artifact-diff-semver-badge'),
-                  label: 'SemVer : ${report.effectiveBump.label}',
-                  backgroundColor: bumpPalette.bg,
-                  foregroundColor: bumpPalette.fg,
-                  borderColor: bumpPalette.border,
-                  compact: true,
-                ),
             ],
-          ),
-          if (report.subtitle.trim().isNotEmpty ||
-              (baselineLabel != null && baselineLabel!.trim().isNotEmpty))
-            Text(
-              [
-                if (report.subtitle.trim().isNotEmpty) report.subtitle.trim(),
-                if (baselineLabel != null && baselineLabel!.trim().isNotEmpty)
-                  'Jalon : ${baselineLabel!.trim()}',
-              ].join(' · '),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-        ],
-      ),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: (screen.height * 0.66).clamp(320.0, 580.0),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 14,
-            children: [
-              if (groupedChanges.isNotEmpty) ...[
-                Text(
-                  'Modifications directes (${report.directChanges.length})',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+            if (report.impactedBy.isNotEmpty)
+              Column(
+                key: const ValueKey('artifact-diff-impacted-section'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSectionTitle(
+                    context,
+                    'Touché par (${report.impactedBy.length})',
                   ),
-                ),
-                for (final group in groupedChanges.entries)
-                  Container(
-                    decoration: SpecForgeGlass.panel(
-                      colors,
-                      radius: SpecForgeGlass.innerRadius,
-                    ),
+                  WizardCard(
+                    onTap: null,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHighest.withValues(
-                              alpha: 0.55,
-                            ),
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(9),
-                            ),
-                          ),
-                          child: Text(
-                            '${group.key} (${group.value.length})',
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        for (var i = 0; i < group.value.length; i++) ...[
-                          if (i > 0)
-                            Divider(
-                              height: 1,
-                              color: colors.outlineVariant.withValues(
-                                alpha: 0.55,
+                        for (final cause in report.impactedBy)
+                          Row(
+                            spacing: 12,
+                            children: [
+                              Icon(
+                                Icons.hub_outlined,
+                                size: 18,
+                                color: Theme.of(context).colorScheme.primary,
                               ),
-                            ),
-                          _buildDirectChangeRow(
-                            context,
-                            group.value[i],
-                            colors,
+                              Expanded(child: Text(cause)),
+                            ],
                           ),
-                        ],
                       ],
                     ),
                   ),
-              ],
-              if (report.impactedBy.isNotEmpty)
-                Container(
-                  key: const ValueKey('artifact-diff-impacted-section'),
-                  padding: const EdgeInsets.all(12),
-                  decoration: SpecForgeGlass.panel(
-                    colors,
-                    radius: SpecForgeGlass.innerRadius,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: [
-                      Row(
-                        spacing: 6,
-                        children: [
-                          Icon(
-                            Icons.hub_outlined,
-                            size: 16,
-                            color: colors.primary,
-                          ),
-                          Text(
-                            'Dépendances amont ayant propagé un impact (${report.impactedBy.length})',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      for (final cause in report.impactedBy)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 8,
-                          children: [
-                            Text(
-                              '⇄',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: colors.primary,
-                              ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                cause,
-                                style: theme.textTheme.bodyMedium,
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              if (groupedChanges.isEmpty && report.impactedBy.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: SpecForgeGlass.panel(
-                    colors,
-                    radius: SpecForgeGlass.innerRadius,
-                  ),
-                  child: Text(
-                    switch (report.state) {
-                      ArtifactEvolutionState.added => 'Cet artefact a été créé après la capture du jalon de référence.',
-                      ArtifactEvolutionState.removed => 'Cet artefact figurait dans le jalon de référence mais a été supprimé du domaine applicatif.',
-                      ArtifactEvolutionState.unchanged => 'Aucune différence structurelle ou documentaire détectée depuis le jalon.',
-                      ArtifactEvolutionState.noBaseline => 'Aucun jalon de référence n’est actif sur ce domaine applicatif.',
-                      ArtifactEvolutionState.modified ||
-                      ArtifactEvolutionState.impacted =>
-                        'Évolution détectée par rapport au jalon de référence.',
-                    },
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+      footer: WizardFooter(
+        message: canApply
+            ? 'La version n’a pas encore suivi ces changements.'
+            : report.needsVersionBump
+            ? 'Version conseillée : v${report.recommendedVersion}'
+            : '',
+        actions: [
+          TextButton(
+            key: const ValueKey('artifact-diff-close-btn'),
+            onPressed: close,
+            child: const Text('Fermer'),
+          ),
+          if (canApply)
+            FilledButton.icon(
+              key: const ValueKey('artifact-diff-apply-version-btn'),
+              icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+              label: Text('Passer en v${report.recommendedVersion}'),
+              onPressed: () {
+                onApplyRecommendedVersion!(report.recommendedVersion);
+                close();
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.only(top: 22, bottom: 10),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(fontWeight: FontWeight.w700),
+    ),
+  );
+
+  /// État, portée du changement et versions.
+  Widget _buildSummary(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final state = _paletteForState(report.state, report.effectiveBump, colors);
+    final impact = _paletteForSemVerBump(report.effectiveBump, colors);
+    final baselineVersion = report.baselineVersion;
+    final versions = switch (report.state) {
+      ArtifactEvolutionState.added => 'v${report.currentVersion}',
+      ArtifactEvolutionState.removed =>
+        'v${baselineVersion ?? report.currentVersion}',
+      _
+          when baselineVersion == null ||
+              baselineVersion == report.currentVersion =>
+        'v${report.currentVersion}',
+      _ => 'v$baselineVersion → v${report.currentVersion}',
+    };
+    final explanation = switch (report.state) {
+      ArtifactEvolutionState.added => 'Cet élément a été créé après le jalon.',
+      ArtifactEvolutionState.removed =>
+        'Cet élément était dans le jalon, puis a été retiré du domaine.',
+      ArtifactEvolutionState.unchanged => 'Rien n’a changé depuis le jalon.',
+      ArtifactEvolutionState.noBaseline =>
+        'Ce domaine n’a pas de jalon de référence.',
+      ArtifactEvolutionState.modified ||
+      ArtifactEvolutionState.impacted => switch (report.effectiveBump) {
+        SemVerBump.major =>
+          'Rupture de compatibilité : ce qui l’utilise doit être adapté.',
+        SemVerBump.minor =>
+          'Évolution compatible : ce qui l’utilise continue de fonctionner.',
+        SemVerBump.patch => 'Seule la documentation change.',
+        SemVerBump.none => 'Une évolution a été détectée depuis le jalon.',
+      },
+    };
+    final symbols = [
+      for (final entry in report.directChanges)
+        _classifyChangeEntry(entry, colors).symbol,
+    ];
+    int countOf(String symbol) => symbols.where((s) => s == symbol).length;
+    Color colorOf(ArtifactEvolutionState state) =>
+        _paletteForState(state, SemVerBump.none, colors).fg;
+    final metrics = [
+      (countOf('+'), 'ajout', 'ajouts', colorOf(ArtifactEvolutionState.added)),
+      (
+        countOf('~'),
+        'modification',
+        'modifications',
+        colorOf(ArtifactEvolutionState.modified),
+      ),
+      (
+        countOf('-'),
+        'retrait',
+        'retraits',
+        colorOf(ArtifactEvolutionState.removed),
+      ),
+    ].where((metric) => metric.$1 > 0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _buildStyledPill(
+              key: const ValueKey('artifact-diff-state-badge'),
+              label: report.state.label,
+              backgroundColor: state.bg,
+              foregroundColor: state.fg,
+              borderColor: state.border,
+            ),
+            if (report.effectiveBump.hasChange)
+              _buildStyledPill(
+                key: const ValueKey('artifact-diff-semver-badge'),
+                label:
+                    'Changement ${report.effectiveBump.shortLabel.toLowerCase()}',
+                backgroundColor: impact.bg,
+                foregroundColor: impact.fg,
+                borderColor: impact.border,
+              ),
+            _buildStyledPill(
+              key: const ValueKey('artifact-diff-version-range'),
+              label: versions,
+              backgroundColor: colors.surfaceContainerHighest,
+              foregroundColor: colors.onSurfaceVariant,
+              borderColor: colors.outlineVariant,
+            ),
+          ],
+        ),
+        Text(explanation, style: theme.textTheme.bodyMedium),
+        if (metrics.isNotEmpty)
+          Row(
+            spacing: 10,
+            children: [
+              for (final (value, one, many, color) in metrics)
+                Expanded(
+                  child: WizardMetric(
+                    value: value,
+                    label: value == 1 ? one : many,
+                    color: color,
                   ),
                 ),
             ],
           ),
-        ),
-      ),
-      actions: [
-        if (canApplyBump)
-          FilledButton.icon(
-            key: const ValueKey('artifact-diff-apply-version-btn'),
-            icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-            label: Text('Appliquer v${report.recommendedVersion}'),
-            onPressed: () {
-              onApplyRecommendedVersion!(report.recommendedVersion);
-              Navigator.pop(context);
-            },
-          ),
-        TextButton(
-          key: const ValueKey('artifact-diff-close-btn'),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Fermer'),
-        ),
       ],
     );
   }
 
-  Widget _buildDirectChangeRow(
-    BuildContext context,
-    ArtifactChangeEntry entry,
-    ColorScheme colors,
-  ) {
-    final classified = _classifyChangeEntry(entry, colors);
-    final unitBumpPalette = _paletteForSemVerBump(entry.impact, colors);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        spacing: 10,
-        children: [
-          Container(
-            width: 24,
-            height: 24,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: classified.bg,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: classified.border),
-            ),
-            child: Text(
-              classified.symbol,
-              style: TextStyle(
-                color: classified.fg,
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
-              ),
-            ),
+  Widget _buildChange(BuildContext context, ArtifactChangeEntry entry) {
+    final colors = Theme.of(context).colorScheme;
+    final change = _classifyChangeEntry(entry, colors);
+    final impact = _paletteForSemVerBump(entry.impact, colors);
+    return Row(
+      spacing: 12,
+      children: [
+        Tooltip(
+          message: switch (change.symbol) {
+            '+' => 'Ajout',
+            '-' => 'Retrait',
+            _ => 'Modification',
+          },
+          child: WizardIconBadge(
+            icon: switch (change.symbol) {
+              '+' => Icons.add_rounded,
+              '-' => Icons.remove_rounded,
+              _ => Icons.edit_outlined,
+            },
+            background: change.bg,
+            foreground: change.fg,
+            size: 30,
           ),
-          Expanded(
-            child: Text(
-              classified.text,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ),
+        ),
+        Expanded(child: Text(change.text)),
+        if (entry.impact.hasChange)
           _buildStyledPill(
             label: entry.impact.shortLabel,
-            backgroundColor: unitBumpPalette.bg,
-            foregroundColor: unitBumpPalette.fg,
-            borderColor: unitBumpPalette.border,
+            backgroundColor: impact.bg,
+            foregroundColor: impact.fg,
+            borderColor: impact.border,
             compact: true,
           ),
-        ],
-      ),
+      ],
     );
   }
 }

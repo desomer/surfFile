@@ -777,7 +777,7 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
 
         return Material(
           key: const ValueKey('promote-business-objects-view'),
-          color: colors.surface,
+          type: MaterialType.transparency,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1212,7 +1212,7 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
         horizontal: widget.isDialog ? 16 : 20,
         vertical: widget.isDialog ? 7 : 9,
       ),
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       child: Wrap(
         spacing: 10,
         runSpacing: 8,
@@ -1352,7 +1352,7 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
     required Map<String, ObjectPromotionPreview> previewsByObjectId,
   }) {
     return Container(
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

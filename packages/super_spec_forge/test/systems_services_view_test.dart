@@ -316,7 +316,7 @@ void main() {
         findsOneWidget,
       );
       expect(fakeAi.lastPrompt, isNull);
-      await tester.tap(find.text('Fermer'));
+      await tester.tap(find.byTooltip('Fermer'));
       await tester.pumpAndSettle();
 
       // 2. Ajoute manuellement une Application externe (Stripe) sur le domaine Commandes
@@ -626,16 +626,20 @@ void main() {
         }
       }
       // Compteurs dynamiques et libellés par défaut affichés sur l'accueil Design
-      expect(
-        find.text('1 domaine(s) applicatif(s) · 1 env. · 3 app.'),
-        findsOneWidget,
-      );
-      expect(find.text('3 applicatif(s) · 1 ext./OSS'), findsOneWidget);
-      expect(find.text('1 ADR · 1 accepté(s)'), findsOneWidget);
+      for (final text in [
+        '1 domaine applicatif',
+        '1 env. · 3 app.',
+        '3 applicatifs',
+        '1 ext./OSS',
+        '1 ADR',
+        '1 accepté',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
       openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
-      expect(find.text('0 modèle(s) & contrat(s)'), findsOneWidget);
-      expect(find.text('0 Value Object(s)'), findsOneWidget);
+      expect(find.text('0 modèle & contrat'), findsOneWidget);
+      expect(find.text('0 Value Object'), findsOneWidget);
 
       openMenuPage(tester, 'domain_management');
       await tester.pumpAndSettle();

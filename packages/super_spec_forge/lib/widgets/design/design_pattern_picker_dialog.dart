@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/design_pattern_spec.dart';
+import '../wizard_dialog_widgets.dart';
 
 /// Retourne le couple `(background, foreground)` adapté au thème pour une
 /// catégorie de design pattern Refactoring Guru.
@@ -46,6 +47,8 @@ Future<List<AppliedDesignPattern>?> showDesignPatternPickerDialog(
   required List<AppliedDesignPattern> initialSelection,
 }) => showDialog<List<AppliedDesignPattern>>(
   context: context,
+  // Un clic à côté ne doit pas perdre les usages saisis.
+  barrierDismissible: false,
   builder: (_) => _DesignPatternPickerDialog(
     targetTitle: targetTitle,
     initialSelection: initialSelection,
@@ -91,24 +94,17 @@ class DesignPatternChipsBar extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final item in patterns)
-          _DesignPatternBadge(
-            applied: item,
-            colors: colors,
-          ),
+          _DesignPatternBadge(applied: item, colors: colors),
         ActionChip(
           key: editButtonKey,
           avatar: Icon(
-            patterns.isEmpty
-                ? Icons.extension_outlined
-                : Icons.edit_outlined,
+            patterns.isEmpty ? Icons.extension_outlined : Icons.edit_outlined,
             size: 15,
             color: colors.primary,
           ),
           label: Text(
             patterns.isEmpty
-                ? (showEmptyHint
-                      ? '+ $compactEmptyLabel'
-                      : compactEmptyLabel)
+                ? (showEmptyHint ? '+ $compactEmptyLabel' : compactEmptyLabel)
                 : 'Patterns (${patterns.length})',
             style: theme.textTheme.labelMedium?.copyWith(
               color: colors.primary,
@@ -125,10 +121,7 @@ class DesignPatternChipsBar extends StatelessWidget {
 }
 
 class _DesignPatternBadge extends StatelessWidget {
-  const _DesignPatternBadge({
-    required this.applied,
-    required this.colors,
-  });
+  const _DesignPatternBadge({required this.applied, required this.colors});
 
   final AppliedDesignPattern applied;
   final ColorScheme colors;
@@ -262,42 +255,77 @@ class _DesignPatternPickerDialogState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final visibleCategories = <DesignPatternCategory>[
       for (final cat in DesignPatternCategory.values)
         if (_categoryFilter == null || _categoryFilter == cat)
           if (DesignPatternKind.byCategory(cat).any(_matchesFilter)) cat,
     ];
 
-    return AlertDialog(
+    return WizardDialog(
       key: const ValueKey('design-pattern-picker-dialog'),
-      title: Row(
-        children: [
-          Icon(Icons.extension_outlined, color: colors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+      icon: Icons.extension_rounded,
+      title: 'Quels patterns appliquez-vous ?',
+      subtitle: widget.targetTitle,
+      closeKey: const ValueKey('design-pattern-cancel-btn'),
+      closeTooltip: 'Fermer sans appliquer',
+      onClose: () => Navigator.of(context).pop(),
+      bodyBuilder: (context, wide) {
+        final browser = _buildBrowser(
+          context,
+          visibleCategories,
+          // Sans panneau latéral, l'usage se précise sous chaque carte.
+          showRationale: !wide,
+        );
+        if (!wide) return browser;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: browser),
+            WizardSelectionPanel(
+              emptyMessage:
+                  'Touchez les patterns à appliquer, puis précisez leur usage.',
+              metrics: const [],
               children: [
-                const Text('Design Patterns (Refactoring Guru)'),
-                Text(
-                  widget.targetTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
+                for (final pattern in DesignPatternKind.values)
+                  if (_selected.contains(pattern)) _buildSelected(pattern),
               ],
             ),
+          ],
+        );
+      },
+      footer: WizardFooter(
+        message: switch (_selected.length) {
+          0 => 'Aucun pattern choisi.',
+          1 => '1 pattern choisi',
+          final count => '$count patterns choisis',
+        },
+        actions: [
+          if (_selected.isNotEmpty)
+            TextButton(
+              key: const ValueKey('design-pattern-clear-btn'),
+              onPressed: () => setState(_selected.clear),
+              child: const Text('Tout retirer'),
+            ),
+          FilledButton.icon(
+            key: const ValueKey('design-pattern-apply-btn'),
+            onPressed: () => Navigator.of(context).pop(_buildResult()),
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('Appliquer'),
           ),
         ],
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: 540,
+    );
+  }
+
+  Widget _buildBrowser(
+    BuildContext context,
+    List<DesignPatternCategory> categories, {
+    required bool showRationale,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 10,
@@ -307,17 +335,20 @@ class _DesignPatternPickerDialogState
               controller: _searchCtrl,
               decoration: InputDecoration(
                 isDense: true,
-                prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                hintText:
-                    'Rechercher un pattern (ex. Strategy, Adapter, Command, State…)',
-                border: const OutlineInputBorder(),
+                filled: true,
+                hintText: 'Rechercher : Strategy, Adapter, State…',
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 suffixIcon: _searchCtrl.text.isEmpty
                     ? null
                     : IconButton(
-                        tooltip: 'Effacer',
+                        tooltip: 'Effacer la recherche',
                         onPressed: _searchCtrl.clear,
-                        icon: const Icon(Icons.close_rounded, size: 17),
+                        icon: const Icon(Icons.close_rounded, size: 18),
                       ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
             Wrap(
@@ -331,99 +362,77 @@ class _DesignPatternPickerDialogState
                   visualDensity: VisualDensity.compact,
                   onSelected: (_) => setState(() => _categoryFilter = null),
                 ),
-                for (final cat in DesignPatternCategory.values)
+                for (final category in DesignPatternCategory.values)
                   ChoiceChip(
-                    key: ValueKey('design-pattern-cat-${cat.name}'),
-                    avatar: Icon(designPatternCategoryIcon(cat), size: 15),
+                    key: ValueKey('design-pattern-cat-${category.name}'),
                     label: Text(
-                      '${cat.label} (${DesignPatternKind.byCategory(cat).length})',
+                      '${category.label} '
+                      '(${DesignPatternKind.byCategory(category).length})',
                     ),
-                    selected: _categoryFilter == cat,
+                    selected: _categoryFilter == category,
                     visualDensity: VisualDensity.compact,
                     onSelected: (selected) => setState(
-                      () => _categoryFilter = selected ? cat : null,
+                      () => _categoryFilter = selected ? category : null,
                     ),
                   ),
               ],
             ),
-            Expanded(
-              child: visibleCategories.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Aucun design pattern ne correspond à la recherche.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  : ListView(
-                      children: [
-                        for (final cat in visibleCategories) ...[
-                          _buildCategoryHeader(theme, colors, cat),
-                          const SizedBox(height: 6),
-                          for (final pattern in DesignPatternKind.byCategory(
-                            cat,
-                          ).where(_matchesFilter))
-                            _buildPatternTile(theme, colors, pattern),
-                          const SizedBox(height: 12),
-                        ],
-                      ],
-                    ),
-            ),
           ],
         ),
       ),
-      actions: [
-        if (_selected.isNotEmpty)
-          TextButton(
-            key: const ValueKey('design-pattern-clear-btn'),
-            onPressed: () => setState(_selected.clear),
-            child: const Text('Tout décocher'),
-          ),
-        TextButton(
-          key: const ValueKey('design-pattern-cancel-btn'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        FilledButton.icon(
-          key: const ValueKey('design-pattern-apply-btn'),
-          onPressed: () => Navigator.of(context).pop(_buildResult()),
-          icon: const Icon(Icons.check_rounded, size: 17),
-          label: Text('Appliquer (${_selected.length})'),
-        ),
-      ],
-    );
-  }
+      Expanded(
+        child: categories.isEmpty
+            ? const WizardEmptyState(
+                icon: Icons.search_off_rounded,
+                title: 'Aucun pattern trouvé',
+                message: 'Essayez un autre mot ou une autre famille.',
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+                children: [
+                  for (final category in categories) ...[
+                    _buildCategoryHeader(context, category),
+                    WizardCardGrid(
+                      minCardWidth: 300,
+                      children: [
+                        for (final pattern in DesignPatternKind.byCategory(
+                          category,
+                        ).where(_matchesFilter))
+                          _buildPatternCard(
+                            context,
+                            pattern,
+                            showRationale: showRationale,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                  ],
+                ],
+              ),
+      ),
+    ],
+  );
 
   Widget _buildCategoryHeader(
-    ThemeData theme,
-    ColorScheme colors,
-    DesignPatternCategory cat,
+    BuildContext context,
+    DesignPatternCategory category,
   ) {
-    final (bg, fg) = designPatternCategoryColors(cat, colors);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        spacing: 8,
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(designPatternCategoryIcon(cat), size: 16, color: fg),
           Text(
-            cat.label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: fg,
+            category.label,
+            style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
           ),
-          Expanded(
-            child: Text(
-              '— ${cat.subtitle}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(color: fg),
+          Text(
+            category.subtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -431,119 +440,105 @@ class _DesignPatternPickerDialogState
     );
   }
 
-  Widget _buildPatternTile(
-    ThemeData theme,
-    ColorScheme colors,
-    DesignPatternKind pattern,
-  ) {
+  Widget _buildPatternCard(
+    BuildContext context,
+    DesignPatternKind pattern, {
+    required bool showRationale,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final isSelected = _selected.contains(pattern);
-    final (bg, fg) = designPatternCategoryColors(pattern.category, colors);
-
-    return Container(
-      key: ValueKey('design-pattern-tile-${pattern.name}'),
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? colors.primaryContainer.withValues(alpha: 0.22)
-            : colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isSelected
-              ? colors.primary.withValues(alpha: 0.55)
-              : colors.outlineVariant,
+    final (background, foreground) = designPatternCategoryColors(
+      pattern.category,
+      colors,
+    );
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: WizardCard(
+        key: ValueKey('design-pattern-check-${pattern.name}'),
+        isSelected: isSelected,
+        onTap: () => _togglePattern(pattern),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Row(
+              spacing: 12,
+              children: [
+                WizardIconBadge(
+                  icon: isSelected
+                      ? Icons.check_rounded
+                      : designPatternCategoryIcon(pattern.category),
+                  background: isSelected ? colors.primary : background,
+                  foreground: isSelected ? colors.onPrimary : foreground,
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pattern.label,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        pattern.summary,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (isSelected && showRationale) _buildRationale(pattern),
+          ],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => _togglePattern(pattern),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Checkbox(
-                    key: ValueKey('design-pattern-check-${pattern.name}'),
-                    value: isSelected,
-                    visualDensity: VisualDensity.compact,
-                    onChanged: (_) => _togglePattern(pattern),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 3,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              pattern.label,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: bg,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                pattern.category.label,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: fg,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              pattern.slug,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontFamily: 'monospace',
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          pattern.summary,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (isSelected)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(44, 0, 12, 10),
-              child: TextField(
-                key: ValueKey('design-pattern-rationale-${pattern.name}'),
-                controller: _controllerFor(pattern),
-                decoration: InputDecoration(
-                  isDense: true,
-                  labelText: 'Précision d’usage (optionnel)',
-                  hintText:
-                      'Ex. Encapsuler les stratégies de calcul / reprise…',
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
+
+  Widget _buildSelected(DesignPatternKind pattern) => Padding(
+    key: ValueKey('design-pattern-selected-${pattern.name}'),
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                pattern.label,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Retirer de la sélection',
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: () => _togglePattern(pattern),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
+        _buildRationale(pattern),
+      ],
+    ),
+  );
+
+  Widget _buildRationale(DesignPatternKind pattern) => TextField(
+    key: ValueKey('design-pattern-rationale-${pattern.name}'),
+    controller: _controllerFor(pattern),
+    minLines: 1,
+    maxLines: 3,
+    decoration: InputDecoration(
+      isDense: true,
+      labelText: 'Pour quel usage ? (facultatif)',
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    ),
+  );
 }

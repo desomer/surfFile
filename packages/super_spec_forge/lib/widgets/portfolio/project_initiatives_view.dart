@@ -1168,8 +1168,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     SpecInitiative? inspectedInitiative,
     PortfolioCrossObjectSummary? portfolioObjects,
   ) {
-    return Container(
-      color: colors.surface,
+    return SizedBox.expand(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1281,7 +1280,6 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   key: ValueKey('portfolio-initiative-card-${init.id}'),
                   elevation: 0,
                   clipBehavior: Clip.antiAlias,
-                  color: isDark ? colors.surfaceContainerLowest : colors.surface,
                   margin: const EdgeInsets.only(bottom: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: SpecForgeGlass.borderRadius,

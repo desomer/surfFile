@@ -106,6 +106,12 @@ void main() {
       await tester.tap(find.text('Ouvrir'));
       await tester.pumpAndSettle();
 
+      // À cette largeur, le menu des rubriques passe au-dessus du contenu.
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-chat')),
+      );
+      await tester.pumpAndSettle();
+
       final roleChip = find.byKey(
         const ValueKey('spec-forge-chat-role-product_owner'),
       );

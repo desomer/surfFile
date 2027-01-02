@@ -19,6 +19,7 @@ import '../services/security_by_design_analyzer.dart';
 import '../services/spec_forge_controller.dart';
 import 'security_design_chat_pane.dart';
 import 'spec_chat_focus.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 
 String _controlId(SecurityControl control) => 'control-${control.name}';
@@ -1139,11 +1140,11 @@ class _Accordion extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: colors.outlineVariant),
+          borderRadius: SpecForgeGlass.borderRadius,
+          side: BorderSide(color: SpecForgeGlass.border(colors)),
         ),
         child: AnimatedSize(
           duration: const Duration(milliseconds: 160),
@@ -1152,7 +1153,7 @@ class _Accordion extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ColoredBox(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 child: Material(
                   type: MaterialType.transparency,
                   child: _ExpandHeader(

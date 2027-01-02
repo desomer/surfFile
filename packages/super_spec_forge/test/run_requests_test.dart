@@ -614,7 +614,7 @@ void main() {
       );
 
       expect(find.text(RunLinksView.requestsLabel), findsOneWidget);
-      expect(find.textContaining('3 ouverte(s) / 5'), findsOneWidget);
+      expect(find.textContaining('3 ouvertes / 5'), findsOneWidget);
       await tester.tap(find.text(RunLinksView.requestsLabel));
       await tester.pump();
       expect(tappedId, 'run_requests');
@@ -658,7 +658,7 @@ void main() {
           lessThan(tester.getTopLeft(workspaceHeader).dy),
         );
         expect(find.text(BuildLinksView.buildBacklogLabel), findsOneWidget);
-        expect(find.textContaining('5 ouverte(s) / 6'), findsOneWidget);
+        expect(find.textContaining('5 ouvertes / 6'), findsOneWidget);
 
         await tester.tap(find.text(BuildLinksView.buildBacklogLabel));
         await tester.pump();
@@ -815,7 +815,7 @@ void main() {
           find.byKey(const ValueKey('nav-link-build_backlog')),
           findsOneWidget,
         );
-        expect(find.textContaining('1 ouverte(s) / 1'), findsOneWidget);
+        expect(find.textContaining('1 ouverte / 1'), findsOneWidget);
 
         openMenuPage(tester, 'build_backlog');
         await tester.pumpAndSettle();

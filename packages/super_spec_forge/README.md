@@ -42,6 +42,15 @@ Dans Event Storming, **Maximiser** ouvre la frise dans une page plein écran.
 La flèche de retour, Échap ou le retour système ramène à l'atelier ; les
 modifications restent synchronisées avec le projet.
 
+### Style « verre »
+
+Cartes et panneaux partagent `SpecForgeGlass` (`lib/widgets/spec_forge_glass.dart`) :
+une `Card` sans `color` ni `shape` prend ce style par le thème, un encart utilise
+`SpecForgeGlass.panel`. Ne pas ajouter de `BackdropFilter` : le fond
+(`SpecForgeGlassBackdrop`) est déjà un dégradé doux. Un élément posé au-dessus
+d'un canevas garde un fond opaque. Sur les cartes de rubrique, le chiffre clé est
+déduit du sous-titre (`DesignLinkMetric`) et l'état s'ajoute avec `DesignLinkStatus`.
+
 ## Étapes du wizard IA de spécification métier
 
 1. **Lexique métier** (`Ubiquitous Language Expert`) : définition des termes canoniques, synonymes à unifier, sigles et conventions de vocabulaire.
@@ -118,7 +127,7 @@ fichier, puis cliquez sur **Recharger**.
 
 Un index local dérivé (`.local/search_index.sqlite`, ignoré par Git) est maintenu automatiquement de façon incrémentale par empreinte de contenu sur l'ensemble du workspace (projets, features, règles `RG-xxx`, exigences, objets métiers, chunks de briefs paginés par lignes, domaines/services/capabilities/modèles Design, Value Objects, ADR, glossaire d'entreprise et catalogue Run). Il combine :
 - **SQLite FTS5 (BM25 + normalisation des accents)** toujours actif localement et hors-ligne ;
-- **Couche vectorielle légère (`Float32List` BLOB + similarité cosinus en `Isolate` + fusion RRF)** configurée en mode `Auto` (Gemini Embeddings ou endpoint OpenAI/local actif), avec override dédié dans **Paramètres → IA & Clés API** (ex. Ollama / `llama.cpp` même sous Claude API/CLI), garde de souveraineté locale et repli transparent sur FTS5 seul.
+- **Couche vectorielle légère (`Float32List` BLOB + similarité cosinus en `Isolate` + fusion RRF)** configurée en mode `Auto` (Gemini Embeddings ou endpoint OpenAI/local actif), avec override dédié dans **Paramètres → Recherche** (ex. Ollama / `llama.cpp` même sous Claude API/CLI), garde de souveraineté locale et repli transparent sur FTS5 seul.
 
 Cette couche alimente directement :
 1. **Recherche multi-projets** (`ProjectSearchView` en mode *Contenu & Sémantique* + outil IA `search_across_projects`) ;

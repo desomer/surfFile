@@ -1,4 +1,4 @@
-/// Onglet « Configuration Page en cours » de la boîte de dialogue Paramètres
+/// Rubrique « Page en cours » de la fenêtre Paramètres
 /// permettant de paramétrer les notions visibles selon le profil métier
 /// (`Product`, `Architect`, `Dev` × `Intermédiaire`, `Expert`)
 /// ([SpecForgePageVisibilityTab]).
@@ -12,7 +12,7 @@ import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
 import 'spec_forge_glass.dart';
 
-/// Contenu de l'onglet « Configuration Page en cours » dans [SpecForgeSettingsDialog].
+/// Contenu de la rubrique « Page en cours » de [SpecForgeSettingsDialog].
 class SpecForgePageVisibilityTab extends StatefulWidget {
   /// Crée le panneau de paramétrage de visibilité pour [descriptor].
   const SpecForgePageVisibilityTab({

@@ -64,7 +64,7 @@ void main() {
   });
 
   testWidgets(
-    'SpecForge AppBar trailing settings button opens 2 tabs (Gemini API Key first, Style second) and controls theme mode and seed color',
+    'SpecForge AppBar trailing settings button opens the sections menu and controls theme mode and seed color',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -100,42 +100,36 @@ void main() {
           .toList(growable: false);
       expect(actionButtons.last.key, const ValueKey('spec-forge-settings-btn'));
 
-      // Ouverture du dialogue Paramètres -> 3 onglets : Workspace, IA & Clés API, Style.
+      // Ouverture du dialogue Paramètres -> menu des rubriques.
       await tester.tap(settingsFinder);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('theme-settings-dialog')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('spec-forge-settings-tabbar')),
-        findsOneWidget,
-      );
-      final tabBar = tester.widget<TabBar>(
-        find.byKey(const ValueKey('spec-forge-settings-tabbar')),
-      );
-      expect(tabBar.tabs, hasLength(4));
-      expect(
-        (tabBar.tabs[0] as Tab).key,
-        const ValueKey('spec-forge-settings-tab-workspace'),
-      );
-      expect(
-        (tabBar.tabs[1] as Tab).key,
-        const ValueKey('spec-forge-settings-tab-gemini'),
-      );
-      expect(
-        (tabBar.tabs[2] as Tab).key,
-        const ValueKey('spec-forge-settings-tab-sqlite'),
-      );
-      expect(
-        (tabBar.tabs[3] as Tab).key,
-        const ValueKey('spec-forge-settings-tab-style'),
-      );
+      // Les rubriques se suivent de haut en bas dans le menu latéral.
+      final tops = [
+        for (final id in [
+          'workspace',
+          'gemini',
+          'chat',
+          'search',
+          'sqlite',
+          'style',
+        ])
+          tester
+              .getTopLeft(find.byKey(ValueKey('spec-forge-settings-tab-$id')))
+              .dy,
+      ];
+      expect(tops, orderedEquals([...tops]..sort()));
+      expect(tops.toSet(), hasLength(6));
+      expect(find.text('Avec Gemini'), findsOneWidget);
+      expect(find.text('Thème du système'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('workspace-open-in-explorer-btn')),
         findsOneWidget,
       );
       expect(find.byType(EditorColorTile), findsNothing);
 
-      // Passage au deuxième onglet « IA & Clés API ».
+      // Passage à la rubrique « IA et clés API ».
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
       );
@@ -145,7 +139,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Passage au troisième onglet « Style ».
+      // Passage à la rubrique « Style ».
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-settings-tab-style')),
       );
@@ -536,6 +530,9 @@ void main() {
       expect(OpenAiRestClient.configuredModel, isNull);
 
       // Teste la connexion et sélectionne un modèle détecté.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('openai-test-connection-btn')),
+      );
       await tester.tap(
         find.byKey(const ValueKey('openai-test-connection-btn')),
       );
@@ -543,6 +540,9 @@ void main() {
       expect(
         find.byKey(const ValueKey('openai-model-chip-qwen2.5-coder-32b')),
         findsOneWidget,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('openai-model-chip-qwen2.5-coder-32b')),
       );
       await tester.tap(
         find.byKey(const ValueKey('openai-model-chip-qwen2.5-coder-32b')),
@@ -556,6 +556,9 @@ void main() {
       );
       await tester.enterText(keyField, '  sk-local-secret  ');
       await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('openai-settings-save-btn')),
+      );
       await tester.tap(find.byKey(const ValueKey('openai-settings-save-btn')));
       await tester.pumpAndSettle();
 

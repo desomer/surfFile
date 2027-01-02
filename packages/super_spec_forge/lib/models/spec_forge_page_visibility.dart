@@ -105,7 +105,7 @@ class PageVisibilityNotion {
   /// Identifiant stable de la notion au sein de la page.
   final String id;
 
-  /// Libellé affiché dans l'onglet « Configuration Page en cours ».
+  /// Libellé affiché dans la rubrique « Page en cours ».
   final String label;
 
   /// Explication courte de ce que masque ou affiche cette notion.
@@ -137,7 +137,7 @@ class SpecForgePageVisibilityDescriptor {
   /// Identifiant stable de la page (utilisé en persistance).
   final String pageId;
 
-  /// Nom affiché en en-tête de l'onglet « Configuration Page en cours ».
+  /// Nom affiché en en-tête de la rubrique « Page en cours ».
   final String title;
 
   /// Description courte de la page configurée.
@@ -647,7 +647,7 @@ abstract final class ContextMapWizardNotions {
 }
 
 /// Catalogue centralisé des pages configurables via l'onglet
-/// « Configuration Page en cours » de la molette Paramètres.
+/// « Page en cours » de la molette Paramètres.
 abstract final class SpecForgePageVisibilityCatalog {
   static const String _productIntermediate = 'product.intermediate';
   static const String _productExpert = 'product.expert';

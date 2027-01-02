@@ -637,7 +637,7 @@ class WizardSelectionPanel extends StatelessWidget {
   /// Comment commencer la sélection.
   final String emptyMessage;
 
-  /// Chiffres clés, côte à côte.
+  /// Chiffres clés, côte à côte ; la liste peut être vide.
   final List<Widget> metrics;
 
   /// Éléments choisis.
@@ -669,13 +669,15 @@ class WizardSelectionPanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  spacing: 10,
-                  children: [
-                    for (final metric in metrics) Expanded(child: metric),
-                  ],
-                ),
-                const SizedBox(height: 14),
+                if (metrics.isNotEmpty) ...[
+                  Row(
+                    spacing: 10,
+                    children: [
+                      for (final metric in metrics) Expanded(child: metric),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 ...children,
               ],
             ),

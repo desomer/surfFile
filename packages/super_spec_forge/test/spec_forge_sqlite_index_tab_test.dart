@@ -121,7 +121,7 @@ void main() {
   );
 
   testWidgets(
-    'SpecForgeSettingsDialog place l’onglet Index SQLite entre IA & Clés API et Style et exécute stats, actions et banc de test',
+    'SpecForgeSettingsDialog place la rubrique Index SQLite entre IA et Style et exécute stats, actions et banc de test',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -182,22 +182,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Vérifie l'ordre exact des 4 onglets : Workspace -> IA & Clés API -> Index SQLite -> Style
-      final wsX = tester
+      // Vérifie l'ordre exact des rubriques : Workspace -> IA et clés API -> Index SQLite -> Style
+      final wsY = tester
           .getCenter(find.byKey(const ValueKey('spec-forge-settings-tab-workspace')))
-          .dx;
-      final aiX = tester
+          .dy;
+      final aiY = tester
           .getCenter(find.byKey(const ValueKey('spec-forge-settings-tab-gemini')))
-          .dx;
-      final sqliteX = tester
+          .dy;
+      final sqliteY = tester
           .getCenter(find.byKey(const ValueKey('spec-forge-settings-tab-sqlite')))
-          .dx;
-      final styleX = tester
+          .dy;
+      final styleY = tester
           .getCenter(find.byKey(const ValueKey('spec-forge-settings-tab-style')))
-          .dx;
-      expect(wsX, lessThan(aiX));
-      expect(aiX, lessThan(sqliteX));
-      expect(sqliteX, lessThan(styleX));
+          .dy;
+      expect(wsY, lessThan(aiY));
+      expect(aiY, lessThan(sqliteY));
+      expect(sqliteY, lessThan(styleY));
 
       // Ouvre l'onglet Index SQLite
       await tester.tap(

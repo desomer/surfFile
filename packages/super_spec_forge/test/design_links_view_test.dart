@@ -355,7 +355,7 @@ void main() {
         expect(breadcrumbOf(tester), endsWith('Concevoir'));
         // Sous-titre dynamique alimenté par l'UxSpec du projet actif.
         expect(
-          find.text('1 écran(s) UX · Formulaires & 4 états'),
+          find.text('1 écran UX'),
           findsOneWidget,
         );
 
@@ -808,9 +808,9 @@ void main() {
           find.descendant(of: backendSelector, matching: find.text('Ventes')),
           findsOneWidget,
         );
-        expect(find.text('1 modèle(s) & contrat(s)'), findsOneWidget);
-        expect(find.text('1 Value Object(s)'), findsOneWidget);
-        expect(find.text('0 appel(s) sortant(s)'), findsOneWidget);
+        expect(find.text('1 modèle & contrat'), findsOneWidget);
+        expect(find.text('1 Value Object'), findsOneWidget);
+        expect(find.text('0 appel sortant'), findsOneWidget);
 
         // Changement vers Facturation via le menu déroulant de la section backend.
         await tester.tap(backendSelector);
@@ -832,14 +832,14 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('2 modèle(s) & contrat(s)'), findsOneWidget);
-        expect(find.text('0 Value Object(s)'), findsOneWidget);
-        expect(find.text('0 cas d’usage · 0 saga(s)'), findsOneWidget);
+        expect(find.text('2 modèles & contrats'), findsOneWidget);
+        expect(find.text('0 Value Object'), findsOneWidget);
+        expect(find.text('0 cas d’usage'), findsOneWidget);
         // « Domaines » compte toujours les 2 domaines applicatifs.
         openMenuSection(tester, SpecForgeNavSection.architecture);
         await tester.pumpAndSettle();
         expect(
-          find.text('2 domaine(s) applicatif(s) · 0 env. · 0 app.'),
+          find.text('2 domaines applicatifs'),
           findsOneWidget,
         );
       },

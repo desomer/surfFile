@@ -526,7 +526,7 @@ void main() {
       expect(
         find.descendant(
           of: docCard,
-          matching: find.text('2 FEAT · 1 domaine(s) impacté(s)'),
+          matching: find.text('1 domaine impacté'),
         ),
         findsOneWidget,
       );

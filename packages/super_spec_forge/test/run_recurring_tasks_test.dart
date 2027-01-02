@@ -583,7 +583,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('3 tâche(s) · Usage, scope & Ishikawa IT'),
+        find.text('3 tâches'),
         findsOneWidget,
       );
 

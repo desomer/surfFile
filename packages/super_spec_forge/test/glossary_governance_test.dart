@@ -696,7 +696,7 @@ void main() {
         );
         expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
         expect(find.text('Gouvernance Glossaire'), findsOneWidget);
-        expect(find.textContaining('1 règle(s)'), findsOneWidget);
+        expect(find.text('1 règle'), findsOneWidget);
         expect(find.textContaining('Blocage'), findsOneWidget);
 
         final governanceLink = find.byKey(

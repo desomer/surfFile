@@ -373,12 +373,22 @@ class SpecLinksView {
     );
   }
 
-  static DesignLinkStatus? _costStatus(SpecForgeProject? project) {
+  static (DesignLinkMetric?, DesignLinkStatus)? _costSummary(
+    SpecForgeProject? project,
+  ) {
     if (project == null) return null;
     final spec = project.costSpec;
-    return spec.wbsItems.isEmpty && spec.runItems.isEmpty
-        ? const DesignLinkStatus('À chiffrer', DesignLinkTone.neutral)
-        : const DesignLinkStatus('Chiffré', DesignLinkTone.success);
+    if (spec.wbsItems.isNotEmpty || spec.runItems.isNotEmpty) {
+      return (null, const DesignLinkStatus('Chiffré', DesignLinkTone.success));
+    }
+    return (
+      DesignLinkMetric(
+        '—',
+        spec.currency.code,
+        detail: 'Aucune estimation pour le moment',
+      ),
+      const DesignLinkStatus('À chiffrer', DesignLinkTone.neutral),
+    );
   }
 
   /// Construit les sections de cartes à jour.
@@ -391,6 +401,7 @@ class SpecLinksView {
       domainCatalog: domainCatalog,
     );
     final security = _securitySummary(project);
+    final cost = _costSummary(project);
     return <DesignLinkSection>[
       DesignLinkSection(
         id: 'enterprise',
@@ -584,6 +595,7 @@ class SpecLinksView {
             id: 'si_impact',
             label: siImpactLabel,
             icon: Icons.radar_rounded,
+            status: _siImpactStatus(project),
             subtitle: _buildSiImpactSubtitle(project),
             tooltip: project != null
                 ? 'Consulter et arbitrer la liste consolidée des impacts sur le SI identifiés dans les FEAT de « ${project.name} »'
@@ -593,6 +605,8 @@ class SpecLinksView {
             id: 'security_by_design',
             label: securityByDesignLabel,
             icon: Icons.security_rounded,
+            metric: security?.$1,
+            status: security?.$2,
             subtitle: _buildSecuritySubtitle(project),
             tooltip: project != null
                 ? 'Repérer les contrôles de sécurité absents des spécifications de « ${project.name} », les données sensibles et les points d’entrée à protéger'
@@ -602,7 +616,8 @@ class SpecLinksView {
             id: 'cost_wizard',
             label: costWizardLabel,
             icon: Icons.calculate_rounded,
-            status: _costStatus(project),
+            metric: cost?.$1,
+            status: cost?.$2,
             subtitle: _buildCostSubtitle(project),
             tooltip: project != null
                 ? 'Chiffrer les charges PERT (j/h), les coûts Build/Run, l’impact IA et le TCO du projet / évolution « ${project.name} »'

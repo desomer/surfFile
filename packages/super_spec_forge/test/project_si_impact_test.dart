@@ -319,7 +319,8 @@ void main() {
         await tester.pumpAndSettle();
         final siImpactCard = find.byKey(const ValueKey('nav-link-si_impact'));
         expect(siImpactCard, findsOneWidget);
-        expect(find.text('3 impact(s) · 1 fort(s) · 2/3 FEAT'), findsOneWidget);
+        expect(find.text('3 impacts'), findsOneWidget);
+        expect(find.text('1 fort · 2/3 FEAT'), findsOneWidget);
 
         // 2. Ouverture de la vue Impact sur le SI
         await tester.tap(siImpactCard);

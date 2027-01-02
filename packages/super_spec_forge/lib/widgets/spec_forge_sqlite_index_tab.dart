@@ -1,4 +1,4 @@
-/// Onglet dédié « Index SQLite » de [SpecForgeSettingsDialog] affichant les
+/// Rubrique « Index SQLite » de [SpecForgeSettingsDialog] affichant les
 /// statistiques détaillées, ventilations, actions de maintenance et banc de
 /// test en direct de la base hybride `<workspace>/.local/search_index.sqlite`
 /// ([SpecForgeSqliteIndexTab]).

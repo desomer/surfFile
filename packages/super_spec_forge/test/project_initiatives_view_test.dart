@@ -2290,7 +2290,7 @@ void main() {
       );
       expect(
         (initCardInactive.shape! as RoundedRectangleBorder).side.color,
-        activeTheme.colorScheme.outlineVariant,
+        SpecForgeGlass.border(activeTheme.colorScheme),
       );
 
       final headerContainer = tester.widget<Container>(

@@ -336,7 +336,7 @@ void main() {
         expect(find.text('Conforme'), findsNothing);
         expect(find.text('Δ depuis v1.0.0 · Majeur'), findsOneWidget);
         expect(find.text('⇄ Impacté (1)'), findsOneWidget);
-        expect(find.text('Bump v1.2.0 → v1.3.0 (Mineur)'), findsOneWidget);
+        expect(find.text('Passer en v1.3.0 (Mineur)'), findsOneWidget);
 
         // Clic 1-clic sur SemVerBumpActionChip.
         await tester.tap(find.byKey(const ValueKey('chip-impacted')));
@@ -347,12 +347,21 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('badge-modified')));
         await tester.pumpAndSettle();
 
-        expect(find.text('v1.0.0 → v1.0.0'), findsOneWidget);
-        expect(find.text('SemVer : Majeur (Breaking)'), findsOneWidget);
+        expect(find.text('v1.0.0'), findsOneWidget);
+        expect(find.text('Changement majeur'), findsOneWidget);
         expect(find.text('Attribut (2)'), findsOneWidget);
         expect(find.text("Attribut 'legacyRef' supprimé"), findsOneWidget);
         expect(find.text("Attribut 'channel' (string) ajouté"), findsOneWidget);
-        expect(find.text('Appliquer v2.0.0'), findsOneWidget);
+        expect(find.text('Passer en v2.0.0'), findsOneWidget);
+        expect(find.text('ajout'), findsOneWidget);
+        expect(find.text('retrait'), findsOneWidget);
+
+        // La fenêtre tient aussi sur un écran étroit.
+        tester.view.physicalSize = const Size(480, 800);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        tester.view.physicalSize = const Size(1440, 900);
+        await tester.pumpAndSettle();
 
         await tester.tap(
           find.byKey(const ValueKey('artifact-diff-apply-version-btn')),

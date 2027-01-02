@@ -320,7 +320,7 @@ class _ReplaceSimilarBusinessObjectDialogState
           direction: wide ? Axis.horizontal : Axis.vertical,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _buildMatches(context, selected)),
+            Expanded(child: _buildMatches(context, selected, wide: wide)),
             Expanded(child: side),
           ],
         );
@@ -360,114 +360,121 @@ class _ReplaceSimilarBusinessObjectDialogState
   // Objets similaires
   // ---------------------------------------------------------------------------
 
-  Widget _buildMatches(BuildContext context, SimilarObjectMatch? selected) {
+  /// Sur une fenêtre étroite, la recherche défile avec la liste : la hauteur
+  /// manque pour la garder fixe.
+  Widget _buildMatches(
+    BuildContext context,
+    SimilarObjectMatch? selected, {
+    required bool wide,
+  }) {
     final matches = _filteredMatches;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 10,
+    final filters = Padding(
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          TextField(
+            key: const ValueKey('replace-similar-search-field'),
+            controller: _searchCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              hintText: 'Rechercher un objet ou un attribut',
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              suffixIcon: _searchCtrl.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Effacer la recherche',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => setState(_searchCtrl.clear),
+                    ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              TextField(
-                key: const ValueKey('replace-similar-search-field'),
-                controller: _searchCtrl,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  hintText: 'Rechercher un objet ou un attribut',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  suffixIcon: _searchCtrl.text.isEmpty
+              for (final kind in SimilarObjectSourceKind.values)
+                FilterChip(
+                  key: ValueKey('replace-similar-source-${kind.name}'),
+                  visualDensity: VisualDensity.compact,
+                  label: Text(switch (kind) {
+                    SimilarObjectSourceKind.designDomain => 'Domaines',
+                    SimilarObjectSourceKind.siblingFeature => 'Autres features',
+                    SimilarObjectSourceKind.otherProject => 'Autres projets',
+                  }),
+                  selected: _enabledSources.contains(kind),
+                  onSelected: _submitting
                       ? null
-                      : IconButton(
-                          tooltip: 'Effacer la recherche',
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () => setState(_searchCtrl.clear),
-                        ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
+                      : (selected) {
+                          if (selected) {
+                            _enabledSources.add(kind);
+                          } else if (_enabledSources.length > 1) {
+                            _enabledSources.remove(kind);
+                          }
+                          _reloadForFilterChange();
+                        },
                 ),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  for (final kind in SimilarObjectSourceKind.values)
-                    FilterChip(
-                      key: ValueKey('replace-similar-source-${kind.name}'),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(switch (kind) {
-                        SimilarObjectSourceKind.designDomain => 'Domaines',
-                        SimilarObjectSourceKind.siblingFeature =>
-                          'Autres features',
-                        SimilarObjectSourceKind.otherProject =>
-                          'Autres projets',
-                      }),
-                      selected: _enabledSources.contains(kind),
-                      onSelected: _submitting
-                          ? null
-                          : (selected) {
-                              if (selected) {
-                                _enabledSources.add(kind);
-                              } else if (_enabledSources.length > 1) {
-                                _enabledSources.remove(kind);
-                              }
-                              _reloadForFilterChange();
-                            },
-                    ),
-                  if (_enabledSources.contains(
-                    SimilarObjectSourceKind.designDomain,
-                  ))
-                    FilterChip(
-                      key: const ValueKey('replace-similar-include-dtos'),
-                      visualDensity: VisualDensity.compact,
-                      label: const Text('Avec les DTO et messages'),
-                      selected: _includeDtos,
-                      onSelected: _submitting
-                          ? null
-                          : (value) {
-                              _includeDtos = value;
-                              _reloadForFilterChange();
-                            },
-                    ),
-                ],
-              ),
+              if (_enabledSources.contains(
+                SimilarObjectSourceKind.designDomain,
+              ))
+                FilterChip(
+                  key: const ValueKey('replace-similar-include-dtos'),
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('Avec les DTO et messages'),
+                  selected: _includeDtos,
+                  onSelected: _submitting
+                      ? null
+                      : (value) {
+                          _includeDtos = value;
+                          _reloadForFilterChange();
+                        },
+                ),
             ],
           ),
-        ),
-        Expanded(
-          child: matches.isEmpty
-              ? WizardEmptyState(
-                  icon: Icons.search_off_rounded,
-                  title: 'Aucun objet similaire',
-                  message: _loadingAsyncEnrichment
-                      ? 'La recherche continue dans les autres projets.'
-                      : 'Essayez un autre mot ou élargissez les sources.',
-                )
-              : ListView.separated(
-                  key: const ValueKey('replace-similar-matches-list'),
-                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
-                  itemCount: matches.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) => _MatchCard(
-                    key: ValueKey(
-                      'replace-similar-candidate-${matches[index].matchKey}',
-                    ),
-                    match: matches[index],
-                    isSelected: matches[index].matchKey == selected?.matchKey,
-                    onTap: _submitting
-                        ? null
-                        : () => setState(() => _selectMatch(matches[index])),
-                  ),
-                ),
-        ),
+        ],
+      ),
+    );
+    final list = matches.isEmpty
+        ? WizardEmptyState(
+            icon: Icons.search_off_rounded,
+            title: 'Aucun objet similaire',
+            message: _loadingAsyncEnrichment
+                ? 'La recherche continue dans les autres projets.'
+                : 'Essayez un autre mot ou élargissez les sources.',
+          )
+        : ListView.separated(
+            key: const ValueKey('replace-similar-matches-list'),
+            shrinkWrap: !wide,
+            physics: wide ? null : const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+            itemCount: matches.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (context, index) => _MatchCard(
+              key: ValueKey(
+                'replace-similar-candidate-${matches[index].matchKey}',
+              ),
+              match: matches[index],
+              isSelected: matches[index].matchKey == selected?.matchKey,
+              onTap: _submitting
+                  ? null
+                  : () => setState(() => _selectMatch(matches[index])),
+            ),
+          );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        filters,
+        if (wide) Expanded(child: list) else list,
       ],
     );
+    return wide ? content : SingleChildScrollView(child: content);
   }
 
   // ---------------------------------------------------------------------------

@@ -365,7 +365,8 @@ void main() {
         find.byKey(const ValueKey('capability-ai-proposal-dialog')),
         findsOneWidget,
       );
-      expect(find.text('Orchestration du paiement'), findsOneWidget);
+      // Dans sa carte et dans « Votre sélection ».
+      expect(find.text('Orchestration du paiement'), findsNWidgets(2));
       expect(find.text('Capture du paiement'), findsOneWidget);
       expect(find.text('Remboursement automatique'), findsOneWidget);
 
