@@ -1162,6 +1162,8 @@ void main() {
       final formPatternsBtn = find.byKey(
         const ValueKey('usecase-form-patterns-btn'),
       );
+      // Laisse d'abord le champ saisi se recadrer.
+      await tester.pumpAndSettle();
       await tester.ensureVisible(formPatternsBtn);
       await tester.pumpAndSettle();
       await tester.tap(formPatternsBtn);

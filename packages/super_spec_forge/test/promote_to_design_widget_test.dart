@@ -1740,7 +1740,15 @@ void main() {
       // Vérifie que l'inspecteur est en lecture seule (aucun bouton Ajouter / Modifier / Supprimer)
       expect(find.byKey(const ValueKey('spec-objects-add-attr')), findsNothing);
       expect(find.textContaining('Relations (1)'), findsOneWidget);
+      // Le cycle de vie est plus bas dans l'inspecteur défilant.
+      final inspector = find.byKey(
+        const ValueKey('promote-obj-inspector-obj_client'),
+      );
+      await tester.drag(inspector, const Offset(0, -300));
+      await tester.pumpAndSettle();
       expect(find.textContaining('Cycle de vie (2 états)'), findsOneWidget);
+      await tester.drag(inspector, const Offset(0, 300));
+      await tester.pumpAndSettle();
 
       // 3. Clique sur l'attribut « adresse » dans l'inspecteur pour ouvrir AttributeInspectorPane
       final adresseInInspector = find.descendant(
