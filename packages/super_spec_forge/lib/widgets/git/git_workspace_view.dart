@@ -1660,7 +1660,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
                           decoration: BoxDecoration(
                             border: Border(
                               bottom: BorderSide(
-                                color: Theme.of(context).dividerColor,
+                                color: SpecForgeGlass.border(colors),
                               ),
                             ),
                           ),
@@ -2100,12 +2100,12 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
 
   static Color _badgeColorFor(GitFileStatus file, ColorScheme colors) {
     return switch (file.kind) {
-      GitFileChangeKind.untracked => Colors.teal,
-      GitFileChangeKind.added => Colors.green,
+      GitFileChangeKind.untracked => SpecForgeGlass.tone(Colors.teal, colors),
+      GitFileChangeKind.added => SpecForgeGlass.tone(Colors.green, colors),
       GitFileChangeKind.modified => colors.primary,
       GitFileChangeKind.deleted => colors.error,
-      GitFileChangeKind.renamed => Colors.deepPurple,
-      GitFileChangeKind.copied => Colors.indigo,
+      GitFileChangeKind.renamed => SpecForgeGlass.tone(Colors.deepPurple, colors),
+      GitFileChangeKind.copied => SpecForgeGlass.tone(Colors.indigo, colors),
       GitFileChangeKind.conflicted => colors.error,
       GitFileChangeKind.other => colors.secondary,
     };

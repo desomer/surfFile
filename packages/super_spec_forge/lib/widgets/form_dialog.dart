@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'spec_forge_glass.dart';
 import 'wizard_dialog_widgets.dart';
 
 /// Fenêtre d'un formulaire court.
@@ -63,7 +64,7 @@ class FormDialog extends StatelessWidget {
     return Dialog(
       clipBehavior: Clip.antiAlias,
       backgroundColor: colors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: SpecForgeGlass.dialogShape(colors),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: width),
         child: Column(

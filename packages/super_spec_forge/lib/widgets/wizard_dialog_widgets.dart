@@ -65,7 +65,10 @@ class WizardDialog extends StatelessWidget {
   Widget build(BuildContext context) => Dialog(
     clipBehavior: Clip.antiAlias,
     backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    shape: SpecForgeGlass.dialogShape(
+      Theme.of(context).colorScheme,
+      radius: 24,
+    ),
     child: ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
       child: LayoutBuilder(

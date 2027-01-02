@@ -149,14 +149,6 @@ enum SpecForgeNavSection {
     darkAccent: Color(0xFF93C5FD),
     pages: <SpecForgeNavPage>[
       SpecForgeNavPage(
-        SpecForgeNavArea.remainingWork,
-        'remaining_work',
-        'Reste à faire',
-        expertTerm: 'Questions, impacts & constats d’audit',
-        description: 'Décisions, compléments et remarques du projet',
-        icon: Icons.checklist_rounded,
-      ),
-      SpecForgeNavPage(
         SpecForgeNavArea.spec,
         'wizard',
         'Besoin métier',
@@ -173,6 +165,14 @@ enum SpecForgeNavSection {
         'qa_wizard',
         'Scénarios de test',
         expertTerm: 'BDD, Gherkin & TDD',
+      ),
+      SpecForgeNavPage(
+        SpecForgeNavArea.remainingWork,
+        'remaining_work',
+        'Reste à faire',
+        expertTerm: 'Questions, impacts & constats d’audit',
+        description: 'Décisions, compléments et remarques du projet',
+        icon: Icons.checklist_rounded,
       ),
     ],
   ),

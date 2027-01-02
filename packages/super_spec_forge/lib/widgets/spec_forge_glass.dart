@@ -62,6 +62,21 @@ abstract final class SpecForgeGlass {
       side: BorderSide(color: border(colors)),
     ),
   );
+
+  /// Forme d'une fenêtre : le filet la détache de la page assombrie.
+  static ShapeBorder dialogShape(ColorScheme colors, {double radius = 20}) =>
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: BorderSide(color: border(colors)),
+      );
+
+  /// Thème des fenêtres, dont le fond reste opaque pour masquer la page.
+  static DialogThemeData dialogTheme(ColorScheme colors) => DialogThemeData(
+    backgroundColor: colors.surface,
+    shape: dialogShape(colors),
+    insetPadding: const EdgeInsets.all(20),
+    constraints: const BoxConstraints(maxWidth: 1440),
+  );
 }
 
 /// Fond de l'application : deux halos discrets, à la teinte de l'étape

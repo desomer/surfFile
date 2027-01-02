@@ -23,6 +23,7 @@ import '../../services/exporters/domain_design_spec_exporter.dart';
 import '../../services/feature_closure_engine.dart';
 import '../../services/spec_forge_controller.dart';
 import '../feature_closure_view.dart' show formatClosureDate;
+import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_forge_glass.dart';
@@ -1820,88 +1821,88 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       context: context,
       builder: (dialogContext) => _DialogDisposalScope(
         disposables: [code, name, description, active, selectedStackId],
-        child: AlertDialog(
+        child: FormDialog(
+          icon: Icons.category_outlined,
           title: Text(
             existing == null
                 ? 'Nouveau domaine applicatif'
                 : 'Modifier le domaine applicatif',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Form(
-              key: formKey,
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  TextFormField(
-                    key: const ValueKey('domain-code-field'),
-                    controller: code,
-                    decoration: const InputDecoration(
-                      labelText: 'Code canonique',
-                      hintText: 'billing-domain',
-                      helperText: 'kebab-case, 2 à 64 caractères',
-                    ),
-                    validator: (value) =>
-                        _validateCode(value, 'domaine applicatif'),
+          width: 640,
+          required: {'Code canonique': code, 'Nom': name},
+          content: Form(
+            key: formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                TextFormField(
+                  key: const ValueKey('domain-code-field'),
+                  controller: code,
+                  decoration: const InputDecoration(
+                    labelText: 'Code canonique',
+                    hintText: 'billing-domain',
+                    helperText: 'kebab-case, 2 à 64 caractères',
                   ),
-                  TextFormField(
-                    key: const ValueKey('domain-name-field'),
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Nom'),
-                    validator: (value) => (value?.trim().length ?? 0) < 2
-                        ? 'Nom requis (2 caractères minimum).'
-                        : null,
+                  validator: (value) =>
+                      _validateCode(value, 'domaine applicatif'),
+                ),
+                TextFormField(
+                  key: const ValueKey('domain-name-field'),
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Nom'),
+                  validator: (value) => (value?.trim().length ?? 0) < 2
+                      ? 'Nom requis (2 caractères minimum).'
+                      : null,
+                ),
+                TextFormField(
+                  controller: description,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Description métier',
                   ),
-                  TextFormField(
-                    controller: description,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Description métier',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ValueListenableBuilder<String?>(
-                    valueListenable: selectedStackId,
-                    builder: (context, value, _) =>
-                        DropdownButtonFormField<String?>(
-                          key: const ValueKey('domain-tech-stack-field'),
-                          isExpanded: true,
-                          initialValue: value,
-                          decoration: const InputDecoration(
-                            labelText: 'Stack technique (prompts Build)',
-                            icon: Icon(Icons.layers_rounded),
+                ),
+                ValueListenableBuilder<String?>(
+                  valueListenable: selectedStackId,
+                  builder: (context, value, _) =>
+                      DropdownButtonFormField<String?>(
+                        key: const ValueKey('domain-tech-stack-field'),
+                        isExpanded: true,
+                        initialValue: value,
+                        decoration: const InputDecoration(
+                          labelText: 'Stack technique (prompts Build)',
+                          icon: Icon(Icons.layers_rounded),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text(
+                              'Aucune stack',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
+                          for (final stack in availableStacks)
+                            DropdownMenuItem<String?>(
+                              value: stack.id,
                               child: Text(
-                                'Aucune stack',
+                                '${stack.name} (${stack.code})',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            for (final stack in availableStacks)
-                              DropdownMenuItem<String?>(
-                                value: stack.id,
-                                child: Text(
-                                  '${stack.name} (${stack.code})',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (next) => selectedStackId.value = next,
-                        ),
+                        ],
+                        onChanged: (next) => selectedStackId.value = next,
+                      ),
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: active,
+                  builder: (context, value, _) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Domaine applicatif actif'),
+                    value: value,
+                    onChanged: (next) => active.value = next,
                   ),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: active,
-                    builder: (context, value, _) => SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Domaine applicatif actif'),
-                      value: value,
-                      onChanged: (next) => active.value = next,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           actions: [
@@ -2046,58 +2047,58 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       builder: (dialogContext) => _DialogDisposalScope(
         disposables: [code, name, description],
         child: StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+          builder: (context, setDialogState) => FormDialog(
+            icon: Icons.cloud_outlined,
             title: Text(
               existing == null
                   ? 'Créer un environnement'
                   : 'Modifier l’environnement',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Form(
-                key: formKey,
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    TextFormField(
-                      key: const ValueKey('environment-code-field'),
-                      controller: code,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        hintText: 'review-pr-12',
-                        helperText: 'kebab-case, unique dans le domaine applicatif',
-                      ),
-                      validator: (value) =>
-                          _validateCode(value, 'environnement'),
+            width: 640,
+            required: {'Code': code, 'Nom': name},
+            content: Form(
+              key: formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  TextFormField(
+                    key: const ValueKey('environment-code-field'),
+                    controller: code,
+                    decoration: const InputDecoration(
+                      labelText: 'Code',
+                      hintText: 'review-pr-12',
+                      helperText:
+                          'kebab-case, unique dans le domaine applicatif',
                     ),
-                    TextFormField(
-                      key: const ValueKey('environment-name-field'),
-                      controller: name,
-                      decoration: const InputDecoration(labelText: 'Nom'),
-                      validator: (value) => (value?.trim().length ?? 0) < 2
-                          ? 'Nom requis (2 caractères minimum).'
-                          : null,
-                    ),
-                    TextFormField(
-                      controller: description,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'Description',
-                      ),
-                    ),
-                    DropdownButtonFormField<LogicalEnvironmentStatus>(
-                      initialValue: status,
-                      decoration: const InputDecoration(labelText: 'Statut'),
-                      items: [
-                        for (final item in LogicalEnvironmentStatus.values)
-                          DropdownMenuItem(value: item, child: Text(item.name)),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) setDialogState(() => status = value);
-                      },
-                    ),
-                  ],
-                ),
+                    validator: (value) => _validateCode(value, 'environnement'),
+                  ),
+                  TextFormField(
+                    key: const ValueKey('environment-name-field'),
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Nom'),
+                    validator: (value) => (value?.trim().length ?? 0) < 2
+                        ? 'Nom requis (2 caractères minimum).'
+                        : null,
+                  ),
+                  TextFormField(
+                    controller: description,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                  DropdownButtonFormField<LogicalEnvironmentStatus>(
+                    isExpanded: true,
+                    initialValue: status,
+                    decoration: const InputDecoration(labelText: 'Statut'),
+                    items: [
+                      for (final item in LogicalEnvironmentStatus.values)
+                        DropdownMenuItem(value: item, child: Text(item.name)),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setDialogState(() => status = value);
+                    },
+                  ),
+                ],
               ),
             ),
             actions: [
@@ -2221,31 +2222,32 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       context: context,
       builder: (dialogContext) => _DialogDisposalScope(
         disposables: [code, name],
-        child: AlertDialog(
+        child: FormDialog(
           title: Text('Cloner ${source.name}'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: code,
-                    decoration: const InputDecoration(
-                      labelText: 'Code cible',
-                      hintText: 'feature-auth',
-                    ),
-                    validator: (value) => _validateCode(value, 'environnement'),
+          width: 640,
+          icon: Icons.content_copy_rounded,
+          required: {'Code cible': code, 'Nom cible': name},
+          content: Form(
+            key: formKey,
+            child: Column(
+              spacing: 12,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: code,
+                  decoration: const InputDecoration(
+                    labelText: 'Code cible',
+                    hintText: 'feature-auth',
                   ),
-                  TextFormField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Nom cible'),
-                    validator: (value) =>
-                        (value?.trim().length ?? 0) < 2 ? 'Nom requis.' : null,
-                  ),
-                ],
-              ),
+                  validator: (value) => _validateCode(value, 'environnement'),
+                ),
+                TextFormField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Nom cible'),
+                  validator: (value) =>
+                      (value?.trim().length ?? 0) < 2 ? 'Nom requis.' : null,
+                ),
+              ],
             ),
           ),
           actions: [
@@ -2395,217 +2397,200 @@ class _DomainManagementViewState extends State<DomainManagementView> {
           builder: (dialogContext, setLocal) {
             final theme = Theme.of(dialogContext);
             final colors = theme.colorScheme;
-            return AlertDialog(
+            return FormDialog(
+              icon: Icons.dns_outlined,
               title: Text(
                 existing == null
                     ? 'Nouvel applicatif'
                     : 'Modifier « ${existing.name} »',
               ),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: Form(
-                  key: formKey,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 10,
-                      children: [
-                        DropdownButtonFormField<DomainSystemKind>(
-                          key: const ValueKey('applicatif-kind-field'),
-                          initialValue: selectedKind,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Type d’applicatif *',
-                          ),
-                          items: [
-                            for (final kind in DomainSystemKind.values)
-                              DropdownMenuItem(
-                                value: kind,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      iconForApplicatifKind(kind),
-                                      size: 17,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        kind.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setLocal(() {
-                              selectedKind = v;
-                              if (selectedKind.isOffTheShelf) {
-                                selectedStackId = null;
-                              }
-                            });
-                          },
-                        ),
-                        if (selectedKind.isOffTheShelf)
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceContainerHighest.withValues(
-                                alpha: 0.55,
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              switch (selectedKind) {
-                                DomainSystemKind.externalApp =>
-                                  'Cette application externe sera proposée comme système externe (EXT-*) dans l’Event Storming.',
-                                DomainSystemKind.dataStore =>
-                                  'Cette base / brique de stockage sera projetée en Base/Cache dans le Modèle C4 et utilisable en EXT-*.',
-                                DomainSystemKind.messaging =>
-                                  'Ce broker / bus / gateway sera projeté en Message Broker dans le Modèle C4 et utilisable en EXT-*.',
-                                _ =>
-                                  'Cet outil open-source pourra être importé comme système externe (EXT-*) dans l’Event Storming.',
-                              },
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        TextFormField(
-                          key: const ValueKey('applicatif-name-field'),
-                          controller: name,
-                          decoration: InputDecoration(
-                            labelText: 'Nom affiché *',
-                            hintText: switch (selectedKind) {
-                              DomainSystemKind.externalApp => 'Stripe Paiement',
-                              DomainSystemKind.openSourceTool => 'Keycloak IAM',
-                              DomainSystemKind.dataStore =>
-                                'MongoDB Partenaires',
-                              DomainSystemKind.messaging =>
-                                'Apache Kafka Event Bus',
-                              DomainSystemKind.webFront => 'Portail Client Web',
-                              DomainSystemKind.mobileApp =>
-                                'App Mobile Boutique',
-                              DomainSystemKind.bff => 'BFF Mobile Checkout',
-                              DomainSystemKind.microservice =>
-                                'Service Commandes',
-                              DomainSystemKind.monolith =>
-                                'Cœur ERP Commandes',
-                              DomainSystemKind.worker =>
-                                'CLI Batch Réconciliation',
-                            },
-                          ),
-                          validator: (value) => (value?.trim().length ?? 0) < 2
-                              ? 'Nom requis (2 caractères minimum).'
-                              : null,
-                          onChanged: (val) {
-                            if (!codeManuallyEdited && val.trim().isNotEmpty) {
-                              code.text = SystemsServicesAiAgent
-                                  .normalizeKebabCode(val);
-                            }
-                          },
-                        ),
-                        TextFormField(
-                          key: const ValueKey('applicatif-code-field'),
-                          controller: code,
-                          decoration: InputDecoration(
-                            labelText: 'Code technique (kebab-case) *',
-                            hintText: switch (selectedKind) {
-                              DomainSystemKind.openSourceTool => 'keycloak-iam',
-                              DomainSystemKind.dataStore => 'mongodb-partners',
-                              DomainSystemKind.messaging => 'kafka-event-bus',
-                              DomainSystemKind.worker =>
-                                'cli-batch-reconciliation',
-                              _ => 'order-api',
-                            },
-                          ),
-                          validator: (value) =>
-                              _validateCode(value, 'applicatif'),
-                          onChanged: (_) => codeManuallyEdited = true,
-                        ),
-                        TextFormField(
-                          key: const ValueKey('applicatif-vendor-field'),
-                          controller: vendor,
-                          decoration: InputDecoration(
-                            labelText: switch (selectedKind) {
-                              DomainSystemKind.externalApp =>
-                                'Fournisseur / Éditeur tiers',
-                              DomainSystemKind.openSourceTool =>
-                                'Projet / Communauté / Licence',
-                              DomainSystemKind.dataStore =>
-                                'Moteur / Hébergement / Licence',
-                              DomainSystemKind.messaging =>
-                                'Produit / Protocole / Licence',
-                              _ => 'Équipe / Éditeur responsable (optionnel)',
-                            },
-                            hintText: switch (selectedKind) {
-                              DomainSystemKind.externalApp =>
-                                'Stripe, SendGrid, SAP…',
-                              DomainSystemKind.openSourceTool =>
-                                'Apache 2.0, MIT…',
-                              DomainSystemKind.dataStore =>
-                                'MongoDB 7, PostgreSQL 16…',
-                              DomainSystemKind.messaging =>
-                                'Apache Kafka, RabbitMQ…',
-                              _ => 'Squad Commandes',
-                            },
-                          ),
-                        ),
-                        if (!selectedKind.isOffTheShelf &&
-                            availableStacks.isNotEmpty)
-                          DropdownButtonFormField<String?>(
-                            key: const ValueKey('applicatif-stack-field'),
-                            initialValue: selectedStackId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Stack technique (optionnel)',
-                            ),
-                            items: [
-                              DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text(
-                                  domainStack != null
-                                      ? 'Hériter du domaine applicatif (${domainStack.name})'
-                                      : 'Aucune stack spécifique',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              for (final stack in availableStacks)
-                                DropdownMenuItem<String?>(
-                                  value: stack.id,
+              width: 640,
+              required: {'Nom affiché': name, 'Code technique': code},
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    DropdownButtonFormField<DomainSystemKind>(
+                      key: const ValueKey('applicatif-kind-field'),
+                      initialValue: selectedKind,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Type d’applicatif *',
+                      ),
+                      items: [
+                        for (final kind in DomainSystemKind.values)
+                          DropdownMenuItem(
+                            value: kind,
+                            child: Row(
+                              children: [
+                                Icon(iconForApplicatifKind(kind), size: 17),
+                                const SizedBox(width: 8),
+                                Expanded(
                                   child: Text(
-                                    '${stack.name} (${stack.code})',
+                                    kind.label,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                            ],
-                            onChanged: (v) =>
-                                setLocal(() => selectedStackId = v),
+                              ],
+                            ),
                           ),
-                        TextFormField(
-                          key: const ValueKey('applicatif-description-field'),
-                          controller: description,
-                          decoration: const InputDecoration(
-                            labelText: 'Description / Responsabilité',
-                          ),
-                          maxLines: 3,
-                        ),
-                        SwitchListTile(
-                          key: const ValueKey('applicatif-active-field'),
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: const Text('Applicatif actif'),
-                          value: isActive,
-                          onChanged: (v) => setLocal(() => isActive = v),
-                        ),
                       ],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setLocal(() {
+                          selectedKind = v;
+                          if (selectedKind.isOffTheShelf) {
+                            selectedStackId = null;
+                          }
+                        });
+                      },
                     ),
-                  ),
+                    if (selectedKind.isOffTheShelf)
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHighest.withValues(
+                            alpha: 0.55,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          switch (selectedKind) {
+                            DomainSystemKind.externalApp => 'Cette application externe sera proposée comme système externe (EXT-*) dans l’Event Storming.',
+                            DomainSystemKind.dataStore => 'Cette base / brique de stockage sera projetée en Base/Cache dans le Modèle C4 et utilisable en EXT-*.',
+                            DomainSystemKind.messaging => 'Ce broker / bus / gateway sera projeté en Message Broker dans le Modèle C4 et utilisable en EXT-*.',
+                            _ => 'Cet outil open-source pourra être importé comme système externe (EXT-*) dans l’Event Storming.',
+                          },
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    TextFormField(
+                      key: const ValueKey('applicatif-name-field'),
+                      controller: name,
+                      decoration: InputDecoration(
+                        labelText: 'Nom affiché *',
+                        hintText: switch (selectedKind) {
+                          DomainSystemKind.externalApp => 'Stripe Paiement',
+                          DomainSystemKind.openSourceTool => 'Keycloak IAM',
+                          DomainSystemKind.dataStore => 'MongoDB Partenaires',
+                          DomainSystemKind.messaging =>
+                            'Apache Kafka Event Bus',
+                          DomainSystemKind.webFront => 'Portail Client Web',
+                          DomainSystemKind.mobileApp => 'App Mobile Boutique',
+                          DomainSystemKind.bff => 'BFF Mobile Checkout',
+                          DomainSystemKind.microservice => 'Service Commandes',
+                          DomainSystemKind.monolith => 'Cœur ERP Commandes',
+                          DomainSystemKind.worker => 'CLI Batch Réconciliation',
+                        },
+                      ),
+                      validator: (value) => (value?.trim().length ?? 0) < 2
+                          ? 'Nom requis (2 caractères minimum).'
+                          : null,
+                      onChanged: (val) {
+                        if (!codeManuallyEdited && val.trim().isNotEmpty) {
+                          code.text = SystemsServicesAiAgent.normalizeKebabCode(
+                            val,
+                          );
+                        }
+                      },
+                    ),
+                    TextFormField(
+                      key: const ValueKey('applicatif-code-field'),
+                      controller: code,
+                      decoration: InputDecoration(
+                        labelText: 'Code technique (kebab-case) *',
+                        hintText: switch (selectedKind) {
+                          DomainSystemKind.openSourceTool => 'keycloak-iam',
+                          DomainSystemKind.dataStore => 'mongodb-partners',
+                          DomainSystemKind.messaging => 'kafka-event-bus',
+                          DomainSystemKind.worker => 'cli-batch-reconciliation',
+                          _ => 'order-api',
+                        },
+                      ),
+                      validator: (value) => _validateCode(value, 'applicatif'),
+                      onChanged: (_) => codeManuallyEdited = true,
+                    ),
+                    TextFormField(
+                      key: const ValueKey('applicatif-vendor-field'),
+                      controller: vendor,
+                      decoration: InputDecoration(
+                        labelText: switch (selectedKind) {
+                          DomainSystemKind.externalApp =>
+                            'Fournisseur / Éditeur tiers',
+                          DomainSystemKind.openSourceTool =>
+                            'Projet / Communauté / Licence',
+                          DomainSystemKind.dataStore =>
+                            'Moteur / Hébergement / Licence',
+                          DomainSystemKind.messaging =>
+                            'Produit / Protocole / Licence',
+                          _ => 'Équipe / Éditeur responsable (optionnel)',
+                        },
+                        hintText: switch (selectedKind) {
+                          DomainSystemKind.externalApp =>
+                            'Stripe, SendGrid, SAP…',
+                          DomainSystemKind.openSourceTool => 'Apache 2.0, MIT…',
+                          DomainSystemKind.dataStore =>
+                            'MongoDB 7, PostgreSQL 16…',
+                          DomainSystemKind.messaging =>
+                            'Apache Kafka, RabbitMQ…',
+                          _ => 'Squad Commandes',
+                        },
+                      ),
+                    ),
+                    if (!selectedKind.isOffTheShelf &&
+                        availableStacks.isNotEmpty)
+                      DropdownButtonFormField<String?>(
+                        key: const ValueKey('applicatif-stack-field'),
+                        initialValue: selectedStackId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Stack technique (optionnel)',
+                        ),
+                        items: [
+                          DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text(
+                              domainStack != null
+                                  ? 'Hériter du domaine applicatif (${domainStack.name})'
+                                  : 'Aucune stack spécifique',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          for (final stack in availableStacks)
+                            DropdownMenuItem<String?>(
+                              value: stack.id,
+                              child: Text(
+                                '${stack.name} (${stack.code})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setLocal(() => selectedStackId = v),
+                      ),
+                    TextFormField(
+                      key: const ValueKey('applicatif-description-field'),
+                      controller: description,
+                      decoration: const InputDecoration(
+                        labelText: 'Description / Responsabilité',
+                      ),
+                      maxLines: 3,
+                    ),
+                    SwitchListTile(
+                      key: const ValueKey('applicatif-active-field'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Applicatif actif'),
+                      value: isActive,
+                      onChanged: (v) => setLocal(() => isActive = v),
+                    ),
+                  ],
                 ),
               ),
               actions: [
@@ -2745,135 +2730,134 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       builder: (dialogContext) => _DialogDisposalScope(
         disposables: [key, value, description],
         child: StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+          builder: (context, setDialogState) => FormDialog(
+            icon: Icons.tune_rounded,
             title: Text(
               existing == null
                   ? 'Nouvelle configuration'
                   : 'Modifier ${existing.configKey}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Form(
-                key: formKey,
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    TextFormField(
-                      key: const ValueKey('config-key-field'),
-                      controller: key,
-                      decoration: const InputDecoration(
-                        labelText: 'Clé',
-                        hintText: 'DATABASE_URL',
-                        helperText: 'UPPER_SNAKE_CASE',
-                      ),
-                      validator: (raw) {
-                        final text = raw?.trim() ?? '';
-                        if (text.length < 2 ||
-                            text.length > 128 ||
-                            !RegExp(r'^[A-Z0-9]+(?:_[A-Z0-9]+)*$')
-                                .hasMatch(text)) {
-                          return 'Utilisez UPPER_SNAKE_CASE (ex. DATABASE_URL).';
-                        }
-                        final duplicate = widget
-                            .controller
-                            .domainCatalog
-                            .configurationEntries
-                            .any(
-                              (entry) =>
-                                  entry.id != existing?.id &&
-                                  entry.domainId == domain.id &&
-                                  entry.environmentId == environment.id &&
-                                  entry.microserviceId == serviceId &&
-                                  entry.configKey == text,
-                            );
-                        return duplicate
-                            ? 'Cette clé existe déjà pour cette portée.'
-                            : null;
-                      },
+            width: 640,
+            required: {'Clé': key},
+            content: Form(
+              key: formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  TextFormField(
+                    key: const ValueKey('config-key-field'),
+                    controller: key,
+                    decoration: const InputDecoration(
+                      labelText: 'Clé',
+                      hintText: 'DATABASE_URL',
+                      helperText: 'UPPER_SNAKE_CASE',
                     ),
-                    DropdownButtonFormField<ConfigurationEntryType>(
-                      initialValue: type,
-                      decoration: const InputDecoration(labelText: 'Type'),
-                      items: const [
-                        DropdownMenuItem(
-                          value: ConfigurationEntryType.plainVariable,
-                          child: Text('Variable en clair'),
-                        ),
-                        DropdownMenuItem(
-                          value: ConfigurationEntryType.secret,
-                          child: Text('Secret chiffré'),
-                        ),
-                      ],
-                      onChanged: (next) {
-                        if (next != null) setDialogState(() => type = next);
-                      },
-                    ),
-                    DropdownButtonFormField<String?>(
-                      initialValue: serviceId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Portée applicative (facultatif)',
+                    validator: (raw) {
+                      final text = raw?.trim() ?? '';
+                      if (text.length < 2 ||
+                          text.length > 128 ||
+                          !RegExp(r'^[A-Z0-9]+(?:_[A-Z0-9]+)*$')
+                              .hasMatch(text)) {
+                        return 'Utilisez UPPER_SNAKE_CASE (ex. DATABASE_URL).';
+                      }
+                      final duplicate = widget
+                          .controller
+                          .domainCatalog
+                          .configurationEntries
+                          .any(
+                            (entry) =>
+                                entry.id != existing?.id &&
+                                entry.domainId == domain.id &&
+                                entry.environmentId == environment.id &&
+                                entry.microserviceId == serviceId &&
+                                entry.configKey == text,
+                          );
+                      return duplicate
+                          ? 'Cette clé existe déjà pour cette portée.'
+                          : null;
+                    },
+                  ),
+                  DropdownButtonFormField<ConfigurationEntryType>(
+                    isExpanded: true,
+                    initialValue: type,
+                    decoration: const InputDecoration(labelText: 'Type'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: ConfigurationEntryType.plainVariable,
+                        child: Text('Variable en clair'),
                       ),
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('Domaine applicatif entier'),
-                        ),
-                        for (final service in services)
-                          DropdownMenuItem<String?>(
-                            value: service.id,
-                            child: Text(
-                              '${service.name} (${service.serviceCode})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                      DropdownMenuItem(
+                        value: ConfigurationEntryType.secret,
+                        child: Text('Secret chiffré'),
+                      ),
+                    ],
+                    onChanged: (next) {
+                      if (next != null) setDialogState(() => type = next);
+                    },
+                  ),
+                  DropdownButtonFormField<String?>(
+                    initialValue: serviceId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Portée applicative (facultatif)',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Domaine applicatif entier'),
+                      ),
+                      for (final service in services)
+                        DropdownMenuItem<String?>(
+                          value: service.id,
+                          child: Text(
+                            '${service.name} (${service.serviceCode})',
+                            overflow: TextOverflow.ellipsis,
                           ),
-                      ],
-                      onChanged: (next) =>
-                          setDialogState(() => serviceId = next),
-                    ),
-                    TextFormField(
-                      key: const ValueKey('config-value-field'),
-                      controller: value,
-                      obscureText: type == ConfigurationEntryType.secret,
-                      maxLines: type == ConfigurationEntryType.secret ? 1 : 3,
-                      decoration: InputDecoration(
-                        labelText: type == ConfigurationEntryType.secret
-                            ? 'Valeur secrète'
-                            : 'Valeur',
-                        helperText:
-                            type == ConfigurationEntryType.secret &&
-                                existing?.isInitialized == true
-                            ? 'Laisser vide pour conserver la valeur actuelle.'
-                            : null,
-                      ),
-                      validator: (raw) {
-                        if (type == ConfigurationEntryType.secret &&
-                            existing?.isInitialized != true &&
-                            (raw?.isEmpty ?? true)) {
-                          return 'Une valeur est requise pour initialiser ce secret.';
-                        }
-                        if (raw != null && raw.length > 2000) {
-                          return 'Maximum 2000 caractères.';
-                        }
-                        return null;
-                      },
-                    ),
-                    TextFormField(
-                      controller: description,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Description',
-                      ),
-                    ),
-                    if (type == ConfigurationEntryType.secret)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text(
-                          'La valeur sera chiffrée avant sa persistance et masquée dans le catalogue.',
                         ),
+                    ],
+                    onChanged: (next) => setDialogState(() => serviceId = next),
+                  ),
+                  TextFormField(
+                    key: const ValueKey('config-value-field'),
+                    controller: value,
+                    obscureText: type == ConfigurationEntryType.secret,
+                    maxLines: type == ConfigurationEntryType.secret ? 1 : 3,
+                    decoration: InputDecoration(
+                      labelText: type == ConfigurationEntryType.secret
+                          ? 'Valeur secrète'
+                          : 'Valeur',
+                      helperText:
+                          type == ConfigurationEntryType.secret &&
+                              existing?.isInitialized == true
+                          ? 'Laisser vide pour conserver la valeur actuelle.'
+                          : null,
+                    ),
+                    validator: (raw) {
+                      if (type == ConfigurationEntryType.secret &&
+                          existing?.isInitialized != true &&
+                          (raw?.isEmpty ?? true)) {
+                        return 'Une valeur est requise pour initialiser ce secret.';
+                      }
+                      if (raw != null && raw.length > 2000) {
+                        return 'Maximum 2000 caractères.';
+                      }
+                      return null;
+                    },
+                  ),
+                  TextFormField(
+                    controller: description,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                  if (type == ConfigurationEntryType.secret)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'La valeur sera chiffrée avant sa persistance et masquée dans le catalogue.',
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
             actions: [
@@ -3037,69 +3021,68 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       builder: (dialogContext) => _DialogDisposalScope(
         disposables: [filePathController],
         child: StatefulBuilder(
-          builder: (dialogContext, setDialogState) => AlertDialog(
+          builder: (dialogContext, setDialogState) => FormDialog(
             key: const ValueKey('domain-export-design-spec-dialog'),
+            icon: Icons.file_upload_outlined,
             title: Text('Exporter Spec Design · ${domain.domainCode}'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Génère le bundle JSON portable du domaine applicatif '
-                    '(les valeurs chiffrées des secrets sont automatiquement exclues).',
-                    style: Theme.of(dialogContext).textTheme.bodySmall,
+            width: 640,
+            required: {'Fichier cible': filePathController},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Génère le bundle JSON portable du domaine applicatif '
+                  '(les valeurs chiffrées des secrets sont automatiquement exclues).',
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  key: const ValueKey('domain-export-source-dropdown'),
+                  isExpanded: true,
+                  initialValue: selectedSnapshotId,
+                  decoration: const InputDecoration(
+                    labelText: 'Source à exporter',
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    key: const ValueKey('domain-export-source-dropdown'),
-                    isExpanded: true,
-                    initialValue: selectedSnapshotId,
-                    decoration: const InputDecoration(
-                      labelText: 'Source à exporter',
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text(
+                        'État courant du domaine applicatif',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
+                    for (final snap in snapshots)
+                      DropdownMenuItem<String?>(
+                        value: snap.id,
                         child: Text(
-                          'État courant du domaine applicatif',
+                          'Itération ${snap.iterationNumber} — ${snap.label}',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      for (final snap in snapshots)
-                        DropdownMenuItem<String?>(
-                          value: snap.id,
-                          child: Text(
-                            'Itération ${snap.iterationNumber} — ${snap.label}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (nextId) {
-                      final nextAutoPath = defaultExportPathFor(
-                        resolveSnapshot(nextId),
-                      );
-                      final currentText = filePathController.text.trim();
-                      if (currentText.isEmpty || currentText == lastAutoPath) {
-                        filePathController.text = nextAutoPath;
-                      }
-                      lastAutoPath = nextAutoPath;
-                      setDialogState(() => selectedSnapshotId = nextId);
-                    },
+                  ],
+                  onChanged: (nextId) {
+                    final nextAutoPath = defaultExportPathFor(
+                      resolveSnapshot(nextId),
+                    );
+                    final currentText = filePathController.text.trim();
+                    if (currentText.isEmpty || currentText == lastAutoPath) {
+                      filePathController.text = nextAutoPath;
+                    }
+                    lastAutoPath = nextAutoPath;
+                    setDialogState(() => selectedSnapshotId = nextId);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const ValueKey('domain-export-file-path-field'),
+                  controller: filePathController,
+                  decoration: const InputDecoration(
+                    labelText: 'Fichier cible',
+                    helperText: 'Chemin d’enregistrement (<workspace>/exports/<fichier>)',
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const ValueKey('domain-export-file-path-field'),
-                    controller: filePathController,
-                    decoration: const InputDecoration(
-                      labelText: 'Fichier cible',
-                      helperText:
-                          'Chemin d’enregistrement (<workspace>/exports/<fichier>)',
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -3132,7 +3115,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                   if (targetPath.isEmpty) {
                     ScaffoldMessenger.of(dialogContext).showSnackBar(
                       const SnackBar(
-                        content: Text('Veuillez indiquer un chemin de fichier.'),
+                        content: Text(
+                          'Veuillez indiquer un chemin de fichier.',
+                        ),
                       ),
                     );
                     return;

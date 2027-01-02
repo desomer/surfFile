@@ -136,6 +136,20 @@ void main() {
   final lifecycleMenu = find.byKey(const ValueKey('spec-forge-lifecycle-menu'));
   Finder key(String value) => find.byKey(ValueKey(value));
 
+  testWidgets('Reste à faire vient juste après Scénarios de test', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tester.tap(key('nav-section-specify'));
+    await tester.pumpAndSettle();
+
+    final scenarios = tester.getRect(key('nav-page-qa_wizard'));
+    final remainingWork = tester.getRect(key('nav-page-remaining_work'));
+    final evaluate = tester.getRect(key('nav-section-evaluate'));
+    expect(remainingWork.top, greaterThanOrEqualTo(scenarios.bottom));
+    expect(remainingWork.bottom, lessThanOrEqualTo(evaluate.top));
+  });
+
   testWidgets('chaque rubrique s’ouvre et présente ses pages', (tester) async {
     await pumpApp(tester, size: const Size(1600, 1800));
     for (final section in SpecForgeNavSection.values) {
