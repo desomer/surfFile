@@ -15,6 +15,7 @@ import '../../models/build_tech_stack_profile.dart';
 import '../../models/domain_catalog.dart';
 import '../../services/exporters/build_tech_stack_claude_skill_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'build_tech_stack_skill_export_dialog.dart';
@@ -110,7 +111,7 @@ class DomainTechStackSelector extends StatelessWidget {
             ),
             color: effectiveValue != null
                 ? colors.primaryContainer.withValues(alpha: 0.35)
-                : colors.surface,
+                : SpecForgeGlass.fill(colors),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String?>(

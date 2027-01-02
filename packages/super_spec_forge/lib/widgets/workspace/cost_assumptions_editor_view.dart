@@ -807,6 +807,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<CostDiscipline>(
+                isExpanded: true,
                 initialValue: discipline,
                 decoration: const InputDecoration(labelText: 'Discipline'),
                 items: [

@@ -531,6 +531,7 @@ Chaque `SpecFeatureSpec` (`FEAT-01` MVP, `FEAT-02` Lot 2…) conserve sa propre 
    - Chaque modification est qualifiée (`Patch`, `Mineur`, `Majeur / Breaking`) avec bouton 1-clic de **Bump SemVer suggéré** et propagation transitive d'impact (`Shared/Domain ValueObject → ValueObjects composites → Modèles/Contrats → Use Cases → Sagas`).
 3. **Suivi Build non intrusif (`badge_only`) & Prompts IA Delta (`vN → vN+1`)** :
    - Les 4 indicateurs d'étapes (`Conception`, `Validation`, `Code`, `Livraison`) ne sont jamais rétrogradés automatiquement : des badges explicites (`Nouveau`, `Δ Modifié`, `⇄ Impacté`), un bandeau des artefacts supprimés à décommissionner, un filtre rapide *Évolués* et une sélection en 1 clic signalent les écarts depuis le jalon actif.
+   - Un contrat modifié après sa livraison garde son statut mais s'affiche **Livré, modifié depuis** et compte comme non livré dans les jalons, la clôture, **Construire** et les projets d'évolution (`ContractDeliveryTracker`). Cliquer sur l'étape **Livraison**, ou clôturer la feature qui l'a modifié, confirme la nouvelle livraison. Changer un titre, une description ou un exemple ne compte pas.
    - Dans **Sélection des Prompts IA**, le sélecteur de mode (**Auto selon jalon**, **Delta `vN → vN+1`**, **Complet from scratch**) injecte automatiquement dans les prompts concernés la section **Évolution Inter-Itérations & Consignes de Migration** (changelog structuré, impacts amont, migrations de persistance et adaptation non régressive des tests unitaires).
 
 ## Clôture d’une feature et d’un projet

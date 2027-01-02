@@ -1735,6 +1735,7 @@ class _RunTaskEditDialogState extends State<_RunTaskEditDialog> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<RunTaskScopeLevel>(
+              isExpanded: true,
               key: const ValueKey('run-dialog-scope-level-field'),
               initialValue: _scopeLevel,
               decoration: const InputDecoration(

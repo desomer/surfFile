@@ -124,6 +124,7 @@ import 'business_object_operations.dart';
 import 'business_objects_workspace_cache.dart';
 import 'closed_feature_guard.dart';
 import 'company_glossary_store.dart';
+import 'contract_delivery_tracker.dart';
 import 'context_map_moderation_tracker.dart';
 import 'project_wizard_moderation_tracker.dart';
 import 'cost_auto_seeder.dart';
@@ -1260,6 +1261,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     DomainCatalog updated, {
     bool recordUndo = true,
   }) async {
+    updated = ContractDeliveryTracker.track(_domainCatalog, updated);
     updated.validate();
     if (_domainCatalog == updated) return;
     _requireEditablePage();

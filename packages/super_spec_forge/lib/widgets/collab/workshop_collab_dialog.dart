@@ -25,6 +25,7 @@ import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
 import '../form_dialog.dart';
 import '../spec_ask_user_explain_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 
@@ -506,7 +507,7 @@ class _WorkshopCollabDialogState extends State<WorkshopCollabDialog> {
     final colors = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Row(
         children: [
           Container(
@@ -717,7 +718,7 @@ class _WorkshopCollabDialogState extends State<WorkshopCollabDialog> {
         const Divider(height: 1),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Row(
             children: [
               Icon(Icons.lock_outline_rounded, size: 16, color: colors.primary),
@@ -1188,7 +1189,7 @@ class _WorkshopCollabDialogState extends State<WorkshopCollabDialog> {
           const Divider(height: 1),
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             child: Row(
               children: [
                 if (session.mode == WorkshopCollabMode.elicitation) ...[
@@ -1256,7 +1257,7 @@ class _WorkshopCollabDialogState extends State<WorkshopCollabDialog> {
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -1405,7 +1406,7 @@ class _WorkshopCollabDialogState extends State<WorkshopCollabDialog> {
         const Divider(height: 1),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -1480,7 +1481,7 @@ class _SelectablePersonaCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected
                 ? colors.primaryContainer.withValues(alpha: 0.45)
-                : colors.surfaceContainerLowest,
+                : SpecForgeGlass.fill(colors),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected ? colors.primary : colors.outlineVariant,
@@ -1566,7 +1567,7 @@ class _SelectableLensCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected
                 ? colors.secondaryContainer.withValues(alpha: 0.55)
-                : colors.surfaceContainerLowest,
+                : SpecForgeGlass.fill(colors),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected ? colors.secondary : colors.outlineVariant,
@@ -1751,7 +1752,7 @@ class _FindingCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: sevColor.withValues(alpha: 0.45)),
       ),
@@ -1860,7 +1861,7 @@ class _ActionItemTile extends StatelessWidget {
       child: Material(
         color: checked
             ? colors.primaryContainer.withValues(alpha: 0.28)
-            : colors.surfaceContainerLowest,
+            : SpecForgeGlass.fill(colors),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(

@@ -299,7 +299,7 @@ class _ContextMapNotionsHelpDialogState
     final stage = _selectedStage;
     return Container(
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: colors.outlineVariant),
       ),

@@ -20,6 +20,7 @@ import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/business_object_operations.dart';
+import '../../services/contract_delivery_tracker.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/glossary_governance_analyzer.dart';
@@ -65,6 +66,9 @@ const contractStatusLabels = {
   ContractStatus.done: 'Terminé',
 };
 
+/// Libellé de l'étape « Livraison » d'un contrat modifié après sa livraison.
+const modifiedSinceDeliveryLabel = 'Livré, modifié depuis';
+
 /// Couleur de l'indicateur d'une étape selon son avancement.
 Color contractStatusColor(ContractStatus? status, ColorScheme colors) =>
     switch (status) {
@@ -91,6 +95,7 @@ class ContractPhaseStatusStrip extends StatelessWidget {
     required this.states,
     this.onStageTap,
     this.iconSize = 16,
+    this.isModifiedSinceDelivery = false,
     super.key,
   });
 
@@ -106,6 +111,16 @@ class ContractPhaseStatusStrip extends StatelessWidget {
   /// Taille des icônes d'étape.
   final double iconSize;
 
+  /// Vrai pour un contrat modifié après sa livraison.
+  final bool isModifiedSinceDelivery;
+
+  Color _colorOf(ContractStage stage, ColorScheme colors) => contractStatusColor(
+    isModifiedSinceDelivery && stage == ContractStage.delivery
+        ? ContractStatus.inProgress
+        : states[stage],
+    colors,
+  );
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -116,10 +131,12 @@ class ContractPhaseStatusStrip extends StatelessWidget {
       children: [
         for (final stage in ContractStage.values)
           Tooltip(
-            message:
-                '${contractStageLabels[stage]} : '
-                '${contractStatusLabels[states[stage] ?? ContractStatus.pending]}'
-                '${callback != null ? ' (cliquer pour changer)' : ''}',
+            message: isModifiedSinceDelivery && stage == ContractStage.delivery
+                ? '$modifiedSinceDeliveryLabel'
+                      '${callback != null ? ' (cliquer quand la modification est livrée)' : ''}'
+                : '${contractStageLabels[stage]} : '
+                      '${contractStatusLabels[states[stage] ?? ContractStatus.pending]}'
+                      '${callback != null ? ' (cliquer pour changer)' : ''}',
             child: callback == null
                 ? Padding(
                     key: ValueKey('$keyPrefix-${stage.name}'),
@@ -127,7 +144,7 @@ class ContractPhaseStatusStrip extends StatelessWidget {
                     child: Icon(
                       contractStageIcons[stage],
                       size: iconSize,
-                      color: contractStatusColor(states[stage], colors),
+                      color: _colorOf(stage, colors),
                     ),
                   )
                 : InkWell(
@@ -139,7 +156,7 @@ class ContractPhaseStatusStrip extends StatelessWidget {
                       child: Icon(
                         contractStageIcons[stage],
                         size: iconSize,
-                        color: contractStatusColor(states[stage], colors),
+                        color: _colorOf(stage, colors),
                       ),
                     ),
                   ),
@@ -1062,18 +1079,18 @@ class _ContractEntryViewState extends State<ContractEntryView> {
               ContractPhaseStatusStrip(
                 keyPrefix: 'contract-stage-${entry.id}',
                 states: details.states,
+                isModifiedSinceDelivery: document.isModifiedSinceDelivery(
+                  entry.id,
+                ),
                 iconSize: 16,
                 onStageTap: !canEdit ? null : (stage) {
-                  final nextStates = Map<ContractStage, ContractStatus>.from(
-                    details.states,
-                  )..[stage] = nextContractStatus(details.states[stage]);
                   unawaited(
                     widget.controller.updateDomainContracts(
                       widget.domainId,
                       document.edit(
                         entry,
                         entry.type,
-                        details.copyWith(states: nextStates),
+                        document.detailsAfterStageTap(entry.id, stage),
                       ),
                     ),
                   );

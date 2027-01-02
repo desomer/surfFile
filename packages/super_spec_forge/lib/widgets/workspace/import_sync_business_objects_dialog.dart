@@ -1693,7 +1693,7 @@ class CrossFeatureImpactDetailsDialog extends StatelessWidget {
       key: ValueKey('cross-impact-card-${report.objectId}'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: report.hasBreakingValidatedWarning
@@ -1753,7 +1753,7 @@ class CrossFeatureImpactDetailsDialog extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: link.hasValidatedWarning

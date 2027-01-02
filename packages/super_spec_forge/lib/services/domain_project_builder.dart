@@ -16,6 +16,7 @@ import '../models/domain_contracts.dart';
 import '../models/feature_object_sync_baseline.dart';
 import '../models/implementation_state.dart';
 import '../models/spec_forge_project.dart';
+import 'contract_delivery_tracker.dart';
 import 'delivered_feature_importer.dart';
 import 'event_storming_operations.dart';
 import 'existing_change_tracker.dart';
@@ -284,11 +285,10 @@ abstract final class DomainProjectBuilder {
         implementationStates: {
           ...feature.implementationStates,
           for (final source in sources)
-            if (source.isExisting) objectIds[source.key]!: source.state,
-          for (final id in rules.existingIds)
-            id:
-                feature.implementationStates[id] ??
-                ImplementationState.existing,
+            if (source.state != ImplementationState.toCreate)
+              objectIds[source.key]!: source.state,
+          for (final MapEntry(key: id, value: state) in rules.states.entries)
+            id: feature.implementationStates[id] ?? state,
         },
         existingOriginals: {...feature.existingOriginals, ...rules.originals},
       ),
@@ -329,6 +329,10 @@ abstract final class DomainProjectBuilder {
     final states = (contracts.details[entry.id] ?? ContractDetails.defaults)
         .states;
     final (state, reason) = switch (null) {
+      _ when contracts.isModifiedSinceDelivery(entry.id) => (
+        ImplementationState.toModify,
+        'Livré, modifié depuis',
+      ),
       _ when states[ContractStage.delivery] == ContractStatus.done => (
         ImplementationState.existing,
         'Livré',
@@ -393,7 +397,7 @@ abstract final class DomainProjectBuilder {
   /// reprise une seconde fois, même modifiée depuis.
   static ({
     List<BusinessRuleSpec> rules,
-    Set<String> existingIds,
+    Map<String, ImplementationState> states,
     Map<String, String> originals,
   })
   _importRules(
@@ -417,7 +421,7 @@ abstract final class DomainProjectBuilder {
     final imported = [...target.businessRules];
     final contents = [for (final rule in imported) _contentOf(rule)];
     final ownCount = imported.length;
-    final existingIds = <String>{};
+    final states = <String, ImplementationState>{};
     for (final source in sources) {
       final indexes = <int>{};
       final codes = <String, String>{};
@@ -465,7 +469,11 @@ abstract final class DomainProjectBuilder {
           indexes.add(index);
         }
         codes[rule.code.toLowerCase()] = imported[index].code;
-        if (source.isExisting) existingIds.add(imported[index].id);
+        // Portée par deux contrats, une règle existe dès que l'un est livré.
+        if (source.state != ImplementationState.toCreate &&
+            states[imported[index].id] != ImplementationState.existing) {
+          states[imported[index].id] = source.state;
+        }
       }
       // Une règle renumérotée reste le parent de ses règles détaillées.
       for (final index in indexes) {
@@ -477,7 +485,7 @@ abstract final class DomainProjectBuilder {
     }
     return (
       rules: imported,
-      existingIds: existingIds,
+      states: states,
       // Citer un objet de plus n'est pas une évolution de la règle.
       originals: {
         for (final (index, rule) in imported.take(ownCount).indexed)

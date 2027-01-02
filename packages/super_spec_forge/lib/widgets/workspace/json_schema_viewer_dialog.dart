@@ -633,7 +633,7 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Wrap(
@@ -779,7 +779,7 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
               key: const ValueKey('spec-schema-repo-list-pane'),
               width: repoWidth,
               child: Container(
-                color: colors.surfaceContainerLowest,
+                color: SpecForgeGlass.fill(colors),
                 child: ListView(
                   padding: const EdgeInsets.all(10),
                   children: [
@@ -1505,7 +1505,7 @@ class _SchemaTreeNodeCardState extends State<_SchemaTreeNodeCard> {
       margin: const EdgeInsets.only(bottom: 8),
       color: widget.depth.isEven
           ? SpecForgeGlass.fill(colors)
-          : colors.surfaceContainerLowest,
+          : SpecForgeGlass.fill(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

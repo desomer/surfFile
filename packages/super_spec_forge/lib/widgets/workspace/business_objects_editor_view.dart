@@ -2990,6 +2990,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<ImplementationState>(
+                  isExpanded: true,
                   key: const ValueKey('spec-object-state-field'),
                   initialValue: implementationState,
                   decoration: const InputDecoration(

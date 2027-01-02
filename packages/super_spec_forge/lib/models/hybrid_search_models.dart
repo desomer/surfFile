@@ -44,6 +44,12 @@ enum HybridEntityKind {
   /// Écran UX (`SCR-xxx`), ses zones et blocs.
   uxScreen('ux_screen', 'ux', 'Écran UX'),
 
+  /// Document imprimable UX (`DOC-xxx`) et ses sections.
+  uxDocument('ux_document', 'ux', 'Document UX'),
+
+  /// Route de la navigation UX (architecture de l'information).
+  uxRoute('ux_route', 'ux', 'Route UX'),
+
   /// Jeu de données / fixture QA (`FIX-xxx`).
   qaFixture('qa_fixture', 'qa', 'Fixture QA'),
 
@@ -53,8 +59,14 @@ enum HybridEntityKind {
   /// Suite de tests TDD (`TDD-xxx`).
   qaTddSuite('qa_tdd_suite', 'qa', 'Suite TDD'),
 
+  /// Step réutilisable du catalogue BDD.
+  qaStep('qa_bdd_step', 'qa', 'Step BDD'),
+
   /// Lot WBS, poste Run OPEX ou risque budgétaire Coûts IT.
   costItem('cost_item', 'cost', 'Coûts IT'),
+
+  /// Clôture (livraison ou abandon) d'une feature et ses verdicts.
+  featureClosure('feature_closure', 'closure', 'Clôture de feature'),
 
   /// Fragment paginé par lignes d'un document de brief (ou résumé d'image).
   briefChunk('brief_chunk', 'briefs', 'Document de brief'),
@@ -73,6 +85,59 @@ enum HybridEntityKind {
 
   /// Value Object (Shared Kernel ou domaine Design).
   valueObject('value_object', 'design', 'Value Object'),
+
+  /// Point d'entrée (REST, AsyncAPI, GraphQL) exposé par un domaine Design.
+  inboundEndpoint('inbound_endpoint', 'design', 'Point d’entrée'),
+
+  /// Appel sortant d'un domaine Design vers un système tiers.
+  outboundCall('outbound_call', 'design', 'Appel sortant'),
+
+  /// Use Case applicatif (CQRS) de l'orchestration d'un domaine.
+  useCase('use_case', 'design', 'Use Case applicatif'),
+
+  /// Saga d'orchestration et sa matrice de compensation.
+  saga('saga', 'design', 'Saga'),
+
+  /// Composant UI du design system front d'un domaine.
+  frontComponent('front_component', 'design', 'Composant UI front'),
+
+  /// Écran front (présentation) d'un domaine.
+  frontScreen('front_screen', 'design', 'Écran front'),
+
+  /// Shell, route, garde ou deep link de la navigation front.
+  frontNavigation('front_navigation', 'design', 'Navigation front'),
+
+  /// Bounded Context de l'architecture métier.
+  boundedContext('bounded_context', 'architecture', 'Bounded Context'),
+
+  /// Relation DDD ou dépendance de la Context Map.
+  contextMapRelation(
+    'context_map_relation',
+    'architecture',
+    'Relation Context Map',
+  ),
+
+  /// Capacité d'entreprise (Business Capability).
+  enterpriseCapability(
+    'enterprise_capability',
+    'architecture',
+    'Capacité d’entreprise',
+  ),
+
+  /// Fonction métier (Business Function).
+  businessFunction('business_function', 'architecture', 'Fonction métier'),
+
+  /// Produit du portefeuille.
+  product('product', 'architecture', 'Produit'),
+
+  /// Chaîne de valeur (Value Stream) et ses étapes.
+  valueStream('value_stream', 'architecture', 'Chaîne de valeur'),
+
+  /// Processus métier et ses étapes.
+  businessProcess('business_process', 'architecture', 'Processus métier'),
+
+  /// Acteur, conteneur ou composant du modèle C4.
+  c4Element('c4_element', 'architecture', 'Élément C4'),
 
   /// Architecture Decision Record (`ADR-xxx`).
   adr('adr', 'adr', 'ADR'),

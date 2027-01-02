@@ -238,7 +238,7 @@ class _MarkdownSummaryConfigDialogState
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: _hasValidScope

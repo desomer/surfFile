@@ -1249,7 +1249,7 @@ class _SystemServiceEditDialogState extends State<SystemServiceEditDialog>
             key: const ValueKey('systems-services-no-functions-banner'),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               border: Border(
                 bottom: BorderSide(
                   color: colors.outlineVariant.withValues(alpha: 0.6),
@@ -2170,7 +2170,7 @@ class _SystemServiceEditDialogState extends State<SystemServiceEditDialog>
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.6),

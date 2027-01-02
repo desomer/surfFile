@@ -1076,6 +1076,7 @@ class _ContractRuleEditDialogState extends State<_ContractRuleEditDialog> {
               ),
               Expanded(
                 child: DropdownButtonFormField<BusinessRuleCategory>(
+                  isExpanded: true,
                   key: const ValueKey('contract-model-rg-category-field'),
                   initialValue: _category,
                   decoration: const InputDecoration(
@@ -1093,6 +1094,7 @@ class _ContractRuleEditDialogState extends State<_ContractRuleEditDialog> {
               ),
               Expanded(
                 child: DropdownButtonFormField<BusinessRulePriority>(
+                  isExpanded: true,
                   key: const ValueKey('contract-model-rg-priority-field'),
                   initialValue: _priority,
                   decoration: const InputDecoration(

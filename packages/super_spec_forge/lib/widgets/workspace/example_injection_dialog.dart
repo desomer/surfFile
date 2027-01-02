@@ -399,7 +399,7 @@ class _ExampleInjectionDialogState extends State<ExampleInjectionDialog> {
       decoration: BoxDecoration(
         color: hasChange
             ? colors.primaryContainer.withValues(alpha: 0.16)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: hasChange ? colors.primary : colors.outlineVariant,
@@ -543,7 +543,7 @@ class _ExampleInjectionDialogState extends State<ExampleInjectionDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: colors.surface,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -573,7 +573,7 @@ class _ExampleInjectionDialogState extends State<ExampleInjectionDialog> {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.65),
@@ -715,7 +715,7 @@ class _ExampleInjectionDialogState extends State<ExampleInjectionDialog> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: colors.surface,
+                    color: SpecForgeGlass.fill(colors),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(

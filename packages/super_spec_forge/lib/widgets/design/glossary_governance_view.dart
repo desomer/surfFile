@@ -2667,6 +2667,7 @@ class _ToxicSynonymRuleDialogState extends State<_ToxicSynonymRuleDialog> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<GlossaryMatchStrategy>(
+                  isExpanded: true,
                   initialValue: _strategy,
                   decoration: const InputDecoration(
                     labelText: 'Stratégie de détection',
@@ -2684,6 +2685,7 @@ class _ToxicSynonymRuleDialogState extends State<_ToxicSynonymRuleDialog> {
               const SizedBox(width: 10),
               Expanded(
                 child: DropdownButtonFormField<GlossaryRuleSeverity>(
+                  isExpanded: true,
                   initialValue: _severity,
                   decoration: const InputDecoration(
                     labelText: 'Sévérité',
@@ -2858,6 +2860,7 @@ class _ContextExceptionDialogState extends State<_ContextExceptionDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue:
                 _ruleId == '*' ||
                     widget.catalog.rules.any((r) => r.id == _ruleId)
@@ -2893,6 +2896,7 @@ class _ContextExceptionDialogState extends State<_ContextExceptionDialog> {
 
           if (domains.isNotEmpty) ...[
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: domains.any((d) => d.id == _domainId)
                   ? _domainId
                   : '',
@@ -2921,6 +2925,7 @@ class _ContextExceptionDialogState extends State<_ContextExceptionDialog> {
           ],
           if (bcs.isNotEmpty) ...[
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: bcs.any((b) => b.id == _bcId) ? _bcId : '',
               decoration: const InputDecoration(
                 labelText: 'Bounded Context (optionnel)',

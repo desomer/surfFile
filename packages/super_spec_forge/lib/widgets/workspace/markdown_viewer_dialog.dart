@@ -20,6 +20,7 @@ import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/spec_markdown_html_builder.dart';
 import '../form_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'markdown_summary_config_dialog.dart';
 
@@ -612,7 +613,7 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 border: Border(
                   bottom: BorderSide(color: colors.outlineVariant),
                 ),
@@ -875,7 +876,7 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(

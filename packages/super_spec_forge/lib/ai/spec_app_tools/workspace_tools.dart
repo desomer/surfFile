@@ -229,12 +229,12 @@ _workspaceToolDeclarations = <VibeToolDeclaration>[
         'scopes': <String, Object?>{
           'type': 'array',
           'items': <String, Object?>{'type': 'string'},
-          'description': 'Périmètres optionnels : metadata, initiatives, vision, lexicon, requirements, eventStorming, impactAnalysis, businessObjects, exampleMapping, businessRules, ux, qa, cost, briefs, design, adr, glossary, run.',
+          'description': 'Périmètres optionnels : metadata, initiatives, vision, lexicon, requirements, eventStorming, impactAnalysis, businessObjects, exampleMapping, businessRules, ux, qa, cost, closure, briefs, design, architecture, adr, glossary, run.',
         },
         'entityKinds': <String, Object?>{
           'type': 'array',
           'items': <String, Object?>{'type': 'string'},
-          'description': 'Natures fines optionnelles : business_rule, business_object, brief_chunk, adr, domain, service, capability, design_contract, value_object, glossary_term, run_request, run_recurring_task…',
+          'description': 'Natures fines optionnelles : business_rule, business_object, brief_chunk, ux_document, ux_route, qa_bdd_step, feature_closure, adr, domain, service, capability, design_contract, value_object, inbound_endpoint, outbound_call, use_case, saga, front_component, front_screen, front_navigation, bounded_context, context_map_relation, enterprise_capability, business_function, product, value_stream, business_process, c4_element, glossary_term, run_request, run_recurring_task…',
         },
         'projectIds': <String, Object?>{
           'type': 'array',

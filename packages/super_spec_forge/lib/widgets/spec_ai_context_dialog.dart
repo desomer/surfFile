@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_ai_context_snapshot.dart';
 import 'spec_chat_focus.dart';
+import 'spec_forge_glass.dart';
 
 /// Bouton compact « Context » placé dans l'en-tête des chats IA de `super_spec_forge`.
 ///
@@ -335,7 +336,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 border: Border(
                   bottom: BorderSide(color: colors.outlineVariant),
                 ),
@@ -458,7 +459,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        color: SpecForgeGlass.fill(colors),
                         border: Border(
                           bottom: BorderSide(color: colors.outlineVariant),
                         ),
@@ -596,7 +597,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerLowest,
+                        color: SpecForgeGlass.fill(colors),
                         border: Border(
                           bottom: BorderSide(color: colors.outlineVariant),
                         ),
@@ -642,7 +643,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 border: Border(
                   bottom: BorderSide(color: colors.outlineVariant),
                 ),
@@ -668,7 +669,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
             // Zone lecture seule sélectionnable
             Expanded(
               child: Container(
-                color: colors.surface,
+                color: SpecForgeGlass.fill(colors),
                 child: Scrollbar(
                   controller: _scrollController,
                   thumbVisibility: true,

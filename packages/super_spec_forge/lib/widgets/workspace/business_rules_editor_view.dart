@@ -588,6 +588,7 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<BusinessRuleCategory>(
+                      isExpanded: true,
                       initialValue: category,
                       decoration: const InputDecoration(
                         labelText: 'Catégorie',
@@ -605,6 +606,7 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<BusinessRulePriority>(
+                      isExpanded: true,
                       initialValue: priority,
                       decoration: const InputDecoration(
                         labelText: 'Criticité',

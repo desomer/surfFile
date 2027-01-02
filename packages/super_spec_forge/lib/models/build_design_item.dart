@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import '../services/contract_delivery_tracker.dart';
 import '../services/design_evolution_analyzer.dart';
 import 'domain_catalog.dart';
 import 'domain_contracts.dart';
@@ -137,6 +138,7 @@ class BuildDesignItem {
     this.evolution,
     this.serviceId,
     this.serviceName,
+    this.isModifiedSinceDelivery = false,
   }) : states = Map<ContractStage, ContractStatus>.unmodifiable(states);
 
   /// Identifiant du domaine fonctionnel propriétaire.
@@ -182,6 +184,9 @@ class BuildDesignItem {
   /// Libellé lisible du service propriétaire (résolu depuis le catalogue lorsque disponible).
   final String? serviceName;
 
+  /// Vrai pour un contrat modifié après sa livraison.
+  final bool isModifiedSinceDelivery;
+
   /// État d'évolution de l'item par rapport au jalon actif ([ArtifactEvolutionState.noBaseline] par défaut).
   ArtifactEvolutionState get evolutionState =>
       evolution?.state ?? ArtifactEvolutionState.noBaseline;
@@ -196,8 +201,13 @@ class BuildDesignItem {
   SemVerBump get effectiveBump => evolution?.effectiveBump ?? SemVerBump.none;
 
   /// Retourne le statut de [stage] ([ContractStatus.pending] par défaut).
+  ///
+  /// Un contrat modifié après sa livraison est à livrer de nouveau : sa
+  /// livraison est lue « En cours », sans que [states] soit modifié.
   ContractStatus statusOf(ContractStage stage) =>
-      states[stage] ?? ContractStatus.pending;
+      isModifiedSinceDelivery && stage == ContractStage.delivery
+      ? ContractStatus.inProgress
+      : states[stage] ?? ContractStatus.pending;
 
   /// Nombre d'étapes terminées ([ContractStatus.done]).
   int get doneStagesCount => ContractStage.values
@@ -342,6 +352,7 @@ class BuildDesignItem {
           other.evolution == evolution &&
           other.serviceId == serviceId &&
           other.serviceName == serviceName &&
+          other.isModifiedSinceDelivery == isModifiedSinceDelivery &&
           mapEquals(other.states, states);
 
   @override
@@ -489,6 +500,9 @@ class BuildDomainDesignItems {
               secondaryBadge: 'v${detail.version}',
               groupName: group.name,
               states: detail.states,
+              isModifiedSinceDelivery: contracts.isModifiedSinceDelivery(
+                node.id,
+              ),
               evolution: effectiveEvolution.models[node.id],
               serviceId: detail.serviceId,
               serviceName: resolveServiceName(detail.serviceId),

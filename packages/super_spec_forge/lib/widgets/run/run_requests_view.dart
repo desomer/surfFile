@@ -3700,6 +3700,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<RunRequestStatus>(
+                    isExpanded: true,
                     key: const ValueKey('run-request-field-status'),
                     initialValue: _status,
                     decoration: const InputDecoration(
@@ -3770,6 +3771,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<RunImpactLevel>(
+                          isExpanded: true,
                           key: const ValueKey(
                             'run-request-field-impact-business',
                           ),
@@ -3794,6 +3796,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
                       ),
                       Expanded(
                         child: DropdownButtonFormField<RunImpactLevel>(
+                          isExpanded: true,
                           key: const ValueKey(
                             'run-request-field-impact-technical',
                           ),
@@ -3823,6 +3826,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<RunRequestLevel>(
+                          isExpanded: true,
                           key: const ValueKey('run-request-field-complexity'),
                           initialValue: _complexity,
                           decoration: const InputDecoration(
@@ -3843,6 +3847,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
                       ),
                       Expanded(
                         child: DropdownButtonFormField<RunRequestLevel>(
+                          isExpanded: true,
                           key: const ValueKey('run-request-field-risk'),
                           initialValue: _risk,
                           decoration: const InputDecoration(
@@ -3944,6 +3949,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
               ),
               children: [
                 DropdownButtonFormField<RunTaskScopeLevel>(
+                  isExpanded: true,
                   initialValue: _scopeLevel,
                   decoration: const InputDecoration(
                     labelText: 'Portée',

@@ -545,6 +545,7 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
                   const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<RequirementPriority>(
+                      isExpanded: true,
                       initialValue: priority,
                       decoration: const InputDecoration(
                         labelText: 'Priorité MoSCoW',
@@ -569,6 +570,7 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
               const SizedBox(height: 10),
               if (cdc.modules.isNotEmpty) ...[
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: cdc.modules.any((m) => m.id == moduleId)
                       ? moduleId
                       : '',
@@ -2641,6 +2643,7 @@ class _NfrFormDialogState extends State<_NfrFormDialog> {
               const SizedBox(width: 10),
               Expanded(
                 child: DropdownButtonFormField<NonFunctionalCategory>(
+                  isExpanded: true,
                   key: const ValueKey('spec-nfr-category-field'),
                   initialValue: _category,
                   decoration: const InputDecoration(

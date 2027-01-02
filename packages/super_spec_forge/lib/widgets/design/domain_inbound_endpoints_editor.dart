@@ -1916,6 +1916,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
           spacing: 10,
           children: [
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: methodChoices.contains(_method)
                   ? _method
                   : methodChoices.first,
@@ -1945,6 +1946,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
               ),
             if (_isAsync) ...[
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue:
                     DomainInboundEndpoints.asyncProtocols.contains(
                       _asyncProtocol,
@@ -1974,6 +1976,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
                 onChanged: (value) => _messageName = value.trim(),
               ),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue:
                     DomainInboundEndpoints.asyncContentTypes.contains(
                       _contentType,
@@ -2005,6 +2008,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
             ),
             if (widget.backendServices.isNotEmpty)
               DropdownButtonFormField<String?>(
+                isExpanded: true,
                 key: const ValueKey('inbound-meta-service-dropdown'),
                 initialValue: _serviceId,
                 decoration: const InputDecoration(labelText: 'Service associé'),
@@ -2032,6 +2036,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
               onChanged: (value) => _operationId = value.trim(),
             ),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue:
                   DomainInboundEndpoints.securitySchemes.contains(_security)
                   ? _security
@@ -2070,6 +2075,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
             ),
             for (final stage in ContractStage.values)
               DropdownButtonFormField<ContractStatus>(
+                isExpanded: true,
                 initialValue: _states[stage] ?? ContractStatus.pending,
                 decoration: InputDecoration(
                   labelText: contractStageLabels[stage],

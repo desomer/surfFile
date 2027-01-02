@@ -15,6 +15,7 @@ import '../services/domain_project_builder.dart';
 import '../services/domain_selection_impact.dart';
 import '../services/spec_forge_controller.dart';
 import 'feature_closure_view.dart' show formatClosureDate;
+import 'spec_forge_glass.dart';
 import 'wizard_dialog_widgets.dart';
 import 'workflow_page_widgets.dart' show workflowPendingColor;
 
@@ -751,7 +752,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         duration: const Duration(milliseconds: 180),
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: colors.surfaceContainerLowest,
+          color: SpecForgeGlass.fill(colors),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selectedCount > 0 ? colors.primary : colors.outlineVariant,
@@ -1149,7 +1150,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: colors.outlineVariant),
           ),
@@ -1368,7 +1369,7 @@ class _ObjectCard extends StatelessWidget {
                 colors.primary.withValues(alpha: 0.1),
                 colors.surface,
               )
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(
@@ -1526,7 +1527,7 @@ class _FeatureCard extends StatelessWidget {
                 colors.primary.withValues(alpha: 0.08),
                 colors.surface,
               )
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
           side: BorderSide(

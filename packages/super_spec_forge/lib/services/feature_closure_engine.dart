@@ -21,6 +21,7 @@ import '../models/run/run_requests_ui_state.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_origin_baseline.dart';
+import 'contract_delivery_tracker.dart';
 import 'qa_test_report_importer.dart';
 import 'spec_design_drift_analyzer.dart';
 
@@ -879,8 +880,8 @@ abstract final class FeatureClosureEngine {
       domainName: domain.name,
       entryId: entryId,
       entryName: contracts.entryById(entryId)!.name,
-      isDelivered:
-          details.states[ContractStage.delivery] == ContractStatus.done,
+      // Modifié depuis sa livraison, son état actuel n'est pas livré.
+      isDelivered: contracts.isDelivered(entryId),
       sharedWith: _otherContributor(project, feature, details.specOrigin),
       driftSummary: drift,
     );
@@ -958,19 +959,11 @@ abstract final class FeatureClosureEngine {
       if (contract.sharedWith.isNotEmpty) continue;
       final entry = contracts!.entryById(contract.entryId);
       if (entry == null) continue;
-      final details = contracts.details[entry.id] ?? ContractDetails.defaults;
-      if (details.states[ContractStage.delivery] == ContractStatus.done) {
-        continue;
-      }
+      if (contracts.isDelivered(entry.id)) continue;
       contracts = contracts.edit(
         entry,
         entry.type,
-        details.copyWith(
-          states: {
-            ...details.states,
-            ContractStage.delivery: ContractStatus.done,
-          },
-        ),
+        contracts.deliveredDetailsOf(entry.id),
       );
     }
     return identical(contracts, domain.contracts)

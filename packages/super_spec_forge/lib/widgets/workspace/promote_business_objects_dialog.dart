@@ -2780,7 +2780,7 @@ class _QuickCreateServiceDialogState extends State<_QuickCreateServiceDialog> {
               },
             ),
 
-            DropdownButtonFormField<DomainSystemKind>(
+            DropdownButtonFormField<DomainSystemKind>(isExpanded: true, 
               key: const ValueKey('promote-new-service-kind-dropdown'),
               initialValue: _kind,
               decoration: const InputDecoration(labelText: 'Catégorie'),

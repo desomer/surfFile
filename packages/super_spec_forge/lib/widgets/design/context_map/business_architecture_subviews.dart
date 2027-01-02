@@ -1596,6 +1596,7 @@ class _BusinessFunctionDialogState extends State<_BusinessFunctionDialog> {
           ),
           if (widget.catalog.enterpriseCapabilities.isNotEmpty)
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue:
                   widget.catalog.enterpriseCapabilities.any(
                     (c) => c.id == _capId,
@@ -1797,6 +1798,7 @@ class _ProductDialogState extends State<_ProductDialog> {
           ),
           if (widget.catalog.businessFunctions.isNotEmpty)
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue:
                   widget.catalog.businessFunctions.any((f) => f.id == _fnId)
                   ? _fnId
@@ -2144,6 +2146,7 @@ class _BusinessProcessDialogState extends State<_BusinessProcessDialog> {
           ),
           if (widget.catalog.valueStreams.isNotEmpty)
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue:
                   widget.catalog.valueStreams.any((v) => v.id == _vsId)
                   ? _vsId

@@ -1409,7 +1409,7 @@ class _PropertyDiffRowsBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.75),

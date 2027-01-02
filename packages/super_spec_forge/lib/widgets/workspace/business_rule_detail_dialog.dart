@@ -18,6 +18,7 @@ import '../../models/business_rule_spec.dart';
 import '../../models/collab/workshop_collab_target.dart';
 import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import 'hybrid_similarity_widgets.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
@@ -526,7 +527,7 @@ class _BusinessRuleDetailDialogState extends State<BusinessRuleDetailDialog> {
     final markdown = _text.text;
     return Container(
       key: const ValueKey('rule-detail-preview'),
-      color: theme.colorScheme.surface,
+      color: SpecForgeGlass.fill(theme.colorScheme),
       child: markdown.trim().isEmpty
           ? Center(
               child: Text(
@@ -681,7 +682,7 @@ class _BusinessRuleDetailDialogState extends State<BusinessRuleDetailDialog> {
     final colors = theme.colorScheme;
     final pending = _saveTimer?.isActive ?? false;
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
       child: Row(
         spacing: 10,
@@ -849,7 +850,7 @@ class _BusinessRuleDetailDialogState extends State<BusinessRuleDetailDialog> {
       child: VerticalDivider(width: 12, color: colors.outlineVariant),
     );
     return Container(
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -966,7 +967,7 @@ class _BusinessRuleDetailDialogState extends State<BusinessRuleDetailDialog> {
     final docs = rule.detailAttachments;
     return Container(
       key: const ValueKey('rule-detail-attachments'),
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1077,7 +1078,7 @@ class _BusinessRuleDetailDialogState extends State<BusinessRuleDetailDialog> {
     final large = doc.bytes.length > _largeAttachmentBytes;
     return Material(
       key: ValueKey('rule-detail-attachment-$index'),
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       borderRadius: BorderRadius.circular(6),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1239,7 +1240,7 @@ class _RuleDetailChatPaneState extends State<_RuleDetailChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             spacing: 8,

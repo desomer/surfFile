@@ -14,6 +14,7 @@ import '../../models/system_capability.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../services/capability_links_resolver.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
 /// Onglet initial à afficher dans [CapabilityLinksDialog].
@@ -746,7 +747,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
       decoration: BoxDecoration(
         color: isSelected && isEditable
             ? colors.primaryContainer.withValues(alpha: 0.25)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: isSelected && isEditable
@@ -1115,7 +1116,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
       decoration: BoxDecoration(
         color: isSelected && isEditable
             ? colors.primaryContainer.withValues(alpha: 0.25)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: isSelected && isEditable

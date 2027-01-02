@@ -1606,6 +1606,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               const SizedBox(height: 8),
               if (project.businessObjects.isNotEmpty)
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue:
                       project.businessObjects.any(
                         (o) => o.id == selectedObjectId,
@@ -1629,6 +1630,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               const SizedBox(height: 8),
               if (project.cahierDesCharges.useCases.isNotEmpty)
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue:
                       project.cahierDesCharges.useCases.any(
                         (u) => u.id == selectedUseCaseId,
@@ -1740,6 +1742,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<BusinessRuleCategory>(
+                isExpanded: true,
                 initialValue: category,
                 decoration: const InputDecoration(labelText: 'Catégorie'),
                 items: [
@@ -1879,6 +1882,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<ExampleMapExampleKind>(
+                isExpanded: true,
                 initialValue: kind,
                 decoration: const InputDecoration(labelText: 'Nature'),
                 items: [

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_designer/super_designer.dart';
 
 import '../../services/ux_super_designer_preview_service.dart';
+import '../spec_forge_glass.dart';
 
 /// Ouvre la fenêtre modale en lecture seule affichant le contexte IA généré par
 /// `SuperSpecForge` et effectivement utilisé par `SuperDesigner` pour [session].
@@ -491,7 +492,7 @@ class _UxSuperDesignerAiContextDialogState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 border: Border(
                   bottom: BorderSide(color: colors.outlineVariant),
                 ),
@@ -612,7 +613,7 @@ class _UxSuperDesignerAiContextDialogState
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        color: SpecForgeGlass.fill(colors),
                         border: Border(
                           bottom: BorderSide(color: colors.outlineVariant),
                         ),
@@ -757,7 +758,7 @@ class _UxSuperDesignerAiContextDialogState
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerLowest,
+                        color: SpecForgeGlass.fill(colors),
                         border: Border(
                           bottom: BorderSide(color: colors.outlineVariant),
                         ),
@@ -826,7 +827,7 @@ class _UxSuperDesignerAiContextDialogState
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
+                        color: SpecForgeGlass.fill(colors),
                         border: Border(
                           bottom: BorderSide(color: colors.outlineVariant),
                         ),
@@ -856,7 +857,7 @@ class _UxSuperDesignerAiContextDialogState
             // Contenu lecture seule sélectionnable
             Expanded(
               child: Container(
-                color: colors.surface,
+                color: SpecForgeGlass.fill(colors),
                 child: Scrollbar(
                   controller: _scrollController,
                   thumbVisibility: true,

@@ -15,6 +15,7 @@ import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/architecture_plan_builder.dart';
+import '../../spec_forge_glass.dart';
 
 /// Callback d'exécution d'un tour conversationnel LLM + Tools depuis le dialogue.
 typedef PlanNlAskAiCallback =
@@ -935,7 +936,7 @@ class _PlanNlLensDialogState extends State<_PlanNlLensDialog> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: colors.surface,
+                                color: SpecForgeGlass.fill(colors),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
                                   color: colors.primary.withValues(alpha: 0.4),

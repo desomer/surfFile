@@ -16,6 +16,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
 import '../../models/reverse_spec_moderation.dart';
+import '../../services/contract_delivery_tracker.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../build/build_application_selector.dart' show iconForDomainSystemKind;
 import '../form_dialog.dart';
@@ -686,7 +687,15 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                 children: [
                                   for (final stage in ContractStage.values)
                                     Tooltip(
-                                      message: rowCanEdit
+                                      message:
+                                          stage == ContractStage.delivery &&
+                                              widget.document
+                                                  .isModifiedSinceDelivery(
+                                                    node.id,
+                                                  )
+                                          ? '$modifiedSinceDeliveryLabel'
+                                                '${rowCanEdit ? ' — cliquer quand la modification est livrée' : ''}'
+                                          : rowCanEdit
                                           ? '${contractStageLabels[stage]} : ${contractStatusLabels[detail.states[stage] ?? ContractStatus.pending]} — cliquer pour changer l’état'
                                           : '${contractStageLabels[stage]} : ${contractStatusLabels[detail.states[stage] ?? ContractStatus.pending]}',
                                       child: InkResponse(
@@ -697,19 +706,14 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                         onTap: (_saving || !rowCanEdit)
                                             ? null
                                             : () {
-                                                final nextStatus =
-                                                    nextContractStatus(
-                                                      detail.states[stage],
-                                                    );
                                                 _commit(
                                                   node,
                                                   node.type,
-                                                  detail.copyWith(
-                                                    states: {
-                                                      ...detail.states,
-                                                      stage: nextStatus,
-                                                    },
-                                                  ),
+                                                  widget.document
+                                                      .detailsAfterStageTap(
+                                                        node.id,
+                                                        stage,
+                                                      ),
                                                 );
                                               },
                                         child: Padding(
@@ -718,7 +722,13 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                             contractStageIcons[stage],
                                             size: 15,
                                             color: contractStatusColor(
-                                              detail.states[stage],
+                                              stage == ContractStage.delivery &&
+                                                      widget.document
+                                                          .isModifiedSinceDelivery(
+                                                            node.id,
+                                                          )
+                                                  ? ContractStatus.inProgress
+                                                  : detail.states[stage],
                                               theme.colorScheme,
                                             ),
                                           ),
@@ -1334,16 +1344,22 @@ class _ContractTitleTooltipCard extends StatelessWidget {
                       for (final stage in ContractStage.values)
                         Builder(
                           builder: (_) {
-                            final status =
-                                detail.states[stage] ?? ContractStatus.pending;
+                            final isModified =
+                                stage == ContractStage.delivery &&
+                                document.isModifiedSinceDelivery(liveNode.id);
+                            final status = isModified
+                                ? ContractStatus.inProgress
+                                : detail.states[stage] ??
+                                      ContractStatus.pending;
                             final statusColor = contractStatusColor(
                               status,
                               colors,
                             );
                             return _ContractTooltipPill(
                               icon: contractStageIcons[stage],
-                              label:
-                                  '${contractStageLabels[stage]} : ${contractStatusLabels[status]}',
+                              label: isModified
+                                  ? modifiedSinceDeliveryLabel
+                                  : '${contractStageLabels[stage]} : ${contractStatusLabels[status]}',
                               bgColor: statusColor.withValues(alpha: 0.12),
                               fgColor: status == ContractStatus.pending
                                   ? colors.onSurfaceVariant
@@ -1512,6 +1528,7 @@ class _ContractFormState extends State<_ContractForm> {
         mainAxisSize: MainAxisSize.min,
         children: [
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: _type,
             decoration: const InputDecoration(labelText: 'Type'),
             items: [
@@ -1522,6 +1539,7 @@ class _ContractFormState extends State<_ContractForm> {
           ),
           if (widget.backendServices.isNotEmpty)
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               key: const ValueKey('contract-form-service-dropdown'),
               initialValue: _serviceId,
               decoration: const InputDecoration(labelText: 'Service associé'),
@@ -1554,6 +1572,7 @@ class _ContractFormState extends State<_ContractForm> {
           ),
           for (final stage in ContractStage.values)
             DropdownButtonFormField<ContractStatus>(
+              isExpanded: true,
               initialValue: _states[stage] ?? ContractStatus.pending,
               decoration: InputDecoration(
                 labelText: contractStageLabels[stage],

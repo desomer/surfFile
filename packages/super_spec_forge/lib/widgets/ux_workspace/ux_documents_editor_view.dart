@@ -1548,6 +1548,7 @@ class _DocumentMetaDialogState extends State<_DocumentMetaDialog> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<UxDocumentOrientation>(
+                  isExpanded: true,
                   initialValue: _orientation,
                   decoration: const InputDecoration(
                     labelText: 'Orientation A4',
@@ -1579,6 +1580,7 @@ class _DocumentMetaDialogState extends State<_DocumentMetaDialog> {
           ),
 
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: objects.any((o) => o.id == _primaryObjectId)
                 ? _primaryObjectId
                 : '',
@@ -1600,6 +1602,7 @@ class _DocumentMetaDialogState extends State<_DocumentMetaDialog> {
           if (routes.isNotEmpty) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: routes.any((r) => r.id == _routeId) ? _routeId : '',
               decoration: const InputDecoration(
                 labelText: 'Route associée (optionnel)',
@@ -1721,6 +1724,7 @@ class _DocumentSectionDialogState extends State<_DocumentSectionDialog> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<UxDocumentRegion>(
+                  isExpanded: true,
                   initialValue: _region,
                   decoration: const InputDecoration(
                     labelText: 'Région A4',
@@ -1739,6 +1743,7 @@ class _DocumentSectionDialogState extends State<_DocumentSectionDialog> {
               const SizedBox(width: 10),
               Expanded(
                 child: DropdownButtonFormField<UxWidgetKind>(
+                  isExpanded: true,
                   initialValue: allowedKinds.contains(_kind)
                       ? _kind
                       : UxWidgetKind.detailCard,
@@ -1760,6 +1765,7 @@ class _DocumentSectionDialogState extends State<_DocumentSectionDialog> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue:
                 widget.project.businessObjects.any((o) => o.id == _objectId)
                 ? _objectId

@@ -2153,6 +2153,7 @@ class _QuickCreateExternalSystemDialogState
           spacing: 10,
           children: [
             DropdownButtonFormField<DomainSystemKind>(
+              isExpanded: true,
               initialValue: _kind,
               decoration: const InputDecoration(
                 labelText: 'Catégorie',

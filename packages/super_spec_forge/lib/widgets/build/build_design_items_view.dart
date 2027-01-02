@@ -16,6 +16,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/frontend_design_spec.dart';
 import '../../models/value_object_spec.dart';
+import '../../services/contract_delivery_tracker.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/exporters/build_hexa_prompt_generator.dart';
 import '../../services/exporters/build_prompts_folder_exporter.dart';
@@ -396,15 +397,10 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
           final contracts = domain.contracts;
           final node = contracts?.entryById(item.id);
           if (contracts == null || node == null) return;
-          final prevDetail =
-              contracts.details[node.id] ?? ContractDetails.defaults;
-          final nextStates = Map<ContractStage, ContractStatus>.from(
-            prevDetail.states,
-          )..[stage] = nextContractStatus(prevDetail.states[stage]);
           final updated = contracts.edit(
             node,
             node.type,
-            prevDetail.copyWith(states: nextStates),
+            contracts.detailsAfterStageTap(node.id, stage),
           );
           await widget.controller.updateDomainContracts(domain.id, updated);
         case BuildDesignItemKind.useCase:
@@ -2212,6 +2208,8 @@ class _BuildDesignItemCardState extends State<_BuildDesignItemCard> {
                               keyPrefix:
                                   'build-item-phase-${item.kind.name}-${item.id}',
                               states: item.states,
+                              isModifiedSinceDelivery:
+                                  item.isModifiedSinceDelivery,
                               iconSize: 15,
                               onStageTap: widget.onStageTap,
                             ),

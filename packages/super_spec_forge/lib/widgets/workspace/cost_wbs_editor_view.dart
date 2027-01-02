@@ -1188,6 +1188,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<RequirementPriority>(
+                      isExpanded: true,
                       initialValue: priority,
                       decoration: const InputDecoration(
                         labelText: 'Lot MoSCoW',
@@ -1207,6 +1208,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<CostDiscipline>(
+                      isExpanded: true,
                       initialValue: discipline,
                       decoration: const InputDecoration(
                         labelText: 'Discipline',
@@ -1229,6 +1231,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: spec.profiles.any((p) => p.id == profileId)
                     ? profileId
                     : spec.profiles.first.id,

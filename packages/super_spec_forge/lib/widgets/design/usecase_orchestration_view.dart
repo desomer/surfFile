@@ -1817,6 +1817,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   ),
                   if (backendServices.isNotEmpty)
                     DropdownButtonFormField<String?>(
+                      isExpanded: true,
                       key: const ValueKey('usecase-form-service'),
                       initialValue: selectedServiceId,
                       decoration: const InputDecoration(
@@ -1992,6 +1993,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
 
                   for (final stage in ContractStage.values)
                     DropdownButtonFormField<ContractStatus>(
+                      isExpanded: true,
                       initialValue: states[stage] ?? ContractStatus.pending,
                       decoration: InputDecoration(
                         labelText: contractStageLabels[stage],
@@ -2238,6 +2240,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   ),
                   if (backendServices.isNotEmpty)
                     DropdownButtonFormField<String?>(
+                      isExpanded: true,
                       key: const ValueKey('usecase-saga-form-service'),
                       initialValue: selectedServiceId,
                       decoration: const InputDecoration(
@@ -2333,6 +2336,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
 
                   for (final stage in ContractStage.values)
                     DropdownButtonFormField<ContractStatus>(
+                      isExpanded: true,
                       initialValue: states[stage] ?? ContractStatus.pending,
                       decoration: InputDecoration(
                         labelText: contractStageLabels[stage],

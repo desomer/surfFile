@@ -1115,6 +1115,7 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
               const SizedBox(width: 10),
               Expanded(
                 child: DropdownButtonFormField<CompanyGlossaryStatus>(
+                  isExpanded: true,
                   key: const ValueKey('company-glossary-field-status'),
                   initialValue: _status,
                   decoration: const InputDecoration(

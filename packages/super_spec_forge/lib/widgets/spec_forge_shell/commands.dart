@@ -198,7 +198,14 @@ extension _ShellCommands on _SpecForgeShellState {
       if (mounted) open('wizard');
     }
 
-    void openDesign(String pageId, {String? adrId, String? serviceId}) {
+    void openDesign(
+      String pageId, {
+      String? adrId,
+      String? serviceId,
+      String? entryId,
+      String? frontScreenId,
+      ContextMapWizardStage? contextMapStage,
+    }) {
       _update(() {
         _resetLifecycleSubNavigation();
         _selectedRailIndex = _railDesign;
@@ -208,7 +215,25 @@ extension _ShellCommands on _SpecForgeShellState {
         initialDomainId: hit.domainId.isEmpty ? null : hit.domainId,
         initialAdrId: adrId,
         initialServiceId: serviceId,
+        initialEntryId: entryId,
+        initialFrontScreenId: frontScreenId,
+        initialContextMapStage: contextMapStage,
       );
+    }
+
+    void openDesignEntry(String pageId) {
+      openDesign(pageId, entryId: hit.entityId);
+      if (hit.domainId.isNotEmpty) {
+        _selectDesignDetail(hit.domainId, hit.entityId);
+      }
+    }
+
+    void openOrchestration(UseCaseOrchestrationTab tab, String focusKey) {
+      if (hit.domainId.isNotEmpty) {
+        controller.setUseCaseOrchestrationActiveTab(hit.domainId, tab);
+      }
+      controller.triggerFocusHighlight(focusKey);
+      openDesign('usecase_orchestration');
     }
 
     switch (hit.entityKind) {
@@ -250,6 +275,23 @@ extension _ShellCommands on _SpecForgeShellState {
         );
         controller.focusUxItem(screenId: hit.entityId);
         if (mounted) open('ux_wizard');
+      case HybridEntityKind.uxDocument:
+        await controller.goToUxStage(
+          UxForgeStage.documentBlueprints,
+          navigationOnly: _isLifecyclePageReadOnlyForRole('ux_wizard'),
+        );
+        controller.focusUxItem(documentId: hit.entityId);
+        if (mounted) open('ux_wizard');
+      case HybridEntityKind.uxRoute:
+        await controller.goToUxStage(
+          UxForgeStage.iaNavigation,
+          navigationOnly: _isLifecyclePageReadOnlyForRole('ux_wizard'),
+        );
+        controller.focusUxItem(routeId: hit.entityId);
+        if (mounted) open('ux_wizard');
+      case HybridEntityKind.qaStep:
+        await controller.goToQaStage(QaForgeStage.gherkinFeatures);
+        if (mounted) open('qa_wizard');
       case HybridEntityKind.qaFixture:
         await controller.goToQaStage(QaForgeStage.testFixtures);
         controller.focusQaItem(fixtureId: hit.entityId);
@@ -264,6 +306,8 @@ extension _ShellCommands on _SpecForgeShellState {
         if (mounted) open('qa_wizard');
       case HybridEntityKind.costItem:
         open('cost_wizard');
+      case HybridEntityKind.featureClosure:
+        open('feature_closure');
       case HybridEntityKind.domain:
         openDesign('domain_management');
       case HybridEntityKind.service:
@@ -274,6 +318,47 @@ extension _ShellCommands on _SpecForgeShellState {
         openDesign('models_contracts');
       case HybridEntityKind.valueObject:
         openDesign('value_objects');
+      case HybridEntityKind.inboundEndpoint:
+        openDesignEntry('inbound_entry_points');
+      case HybridEntityKind.outboundCall:
+        openDesignEntry('outbound_mapping');
+      case HybridEntityKind.useCase:
+        openOrchestration(
+          UseCaseOrchestrationTab.useCases,
+          'usecase:${hit.entityId}',
+        );
+      case HybridEntityKind.saga:
+        openOrchestration(
+          UseCaseOrchestrationTab.sagas,
+          'saga:${hit.entityId}',
+        );
+      case HybridEntityKind.frontComponent:
+        openDesign('front_design_system');
+      case HybridEntityKind.frontScreen:
+        openDesign('front_presentation', frontScreenId: hit.entityId);
+      case HybridEntityKind.frontNavigation:
+        openDesign('front_navigation');
+      case HybridEntityKind.boundedContext:
+        openDesign(
+          'context_map',
+          contextMapStage: ContextMapWizardStage.boundedContexts,
+        );
+      case HybridEntityKind.contextMapRelation:
+        openDesign(
+          'context_map',
+          contextMapStage: ContextMapWizardStage.contextMap,
+        );
+      case HybridEntityKind.enterpriseCapability ||
+          HybridEntityKind.businessFunction ||
+          HybridEntityKind.product ||
+          HybridEntityKind.valueStream ||
+          HybridEntityKind.businessProcess:
+        openDesign(
+          'context_map',
+          contextMapStage: ContextMapWizardStage.capabilityMap,
+        );
+      case HybridEntityKind.c4Element:
+        openDesign('context_map', contextMapStage: ContextMapWizardStage.c4Model);
       case HybridEntityKind.adr:
         openDesign('architecture_decisions', adrId: hit.entityId);
       case HybridEntityKind.glossaryTerm:

@@ -13,6 +13,7 @@ import '../../services/business_object_replace_engine.dart';
 import '../../services/business_object_similarity_analyzer.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
 /// Modale « Importer / Remplacer depuis un objet similaire » permettant de
@@ -312,7 +313,7 @@ class _ReplaceSimilarBusinessObjectDialogState
             : _buildDetail(context, selected, preview);
         final edge = BorderSide(color: colors.outlineVariant);
         final side = Material(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           shape: wide ? Border(left: edge) : Border(top: edge),
           child: detail,
         );
@@ -719,7 +720,7 @@ class _ReplaceSimilarBusinessObjectDialogState
         ),
     ];
     return Material(
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),

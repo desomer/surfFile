@@ -1198,6 +1198,7 @@ class _PromoteToValueObjectDialogState
             Text(_error!, style: TextStyle(color: colors.error)),
           if (_useExisting && hasExisting)
             DropdownButtonFormField<String>(
+              isExpanded: true,
               key: const ValueKey('vo-promote-existing-dropdown'),
               initialValue:
                   widget.availableValueObjects.any(

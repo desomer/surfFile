@@ -14,6 +14,7 @@ import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../form_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
 const String _kMenuActionDisableBaseline = '_disable_baseline_';
@@ -628,7 +629,7 @@ class DomainIterationSnapshotBar extends StatelessWidget {
         vertical: compact ? 4 : 6,
       ),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.75),

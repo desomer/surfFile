@@ -27,6 +27,7 @@ class ContractDetails {
     this.specOrigin,
     this.serviceId,
     this.auditName = '',
+    this.deliveredFingerprint = '',
   }) : states = Map.unmodifiable(states) {
     validate();
   }
@@ -57,6 +58,11 @@ class ContractDetails {
   /// Nom lu dans le code par le Reverse, gardé quand l'entrée est renommée pour
   /// la reconnaître au réimport (vide si l'entrée n'a jamais changé de nom).
   final String auditName;
+
+  /// Empreinte du contrat à sa dernière livraison, tenue par
+  /// `ContractDeliveryTracker` (vide s'il n'a jamais été livré, ou l'a été avant
+  /// l'apparition des empreintes).
+  final String deliveredFingerprint;
 
   /// Indique si cette entrée est visible pour le service [targetServiceId].
   ///
@@ -90,6 +96,7 @@ class ContractDetails {
     String? serviceId,
     bool clearServiceId = false,
     String? auditName,
+    String? deliveredFingerprint,
   }) => ContractDetails(
     title: title ?? this.title,
     version: version ?? this.version,
@@ -97,6 +104,7 @@ class ContractDetails {
     specOrigin: clearSpecOrigin ? null : (specOrigin ?? this.specOrigin),
     serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
     auditName: auditName ?? this.auditName,
+    deliveredFingerprint: deliveredFingerprint ?? this.deliveredFingerprint,
   );
 
   /// Sérialise les métadonnées du contrat en JSON.
@@ -107,6 +115,8 @@ class ContractDetails {
     if (specOrigin != null) 'specOrigin': specOrigin!.toJson(),
     if (serviceId != null) 'serviceId': serviceId,
     if (auditName.isNotEmpty) 'auditName': auditName,
+    if (deliveredFingerprint.isNotEmpty)
+      'deliveredFingerprint': deliveredFingerprint,
   };
 
   /// Désérialise les métadonnées du contrat depuis JSON.
@@ -130,6 +140,8 @@ class ContractDetails {
             ? null
             : rawServiceId,
         auditName: (raw['auditName'] as String?)?.trim() ?? '',
+        deliveredFingerprint:
+            (raw['deliveredFingerprint'] as String?)?.trim() ?? '',
       );
     }
     throw const FormatException('Métadonnées du contrat invalides.');
@@ -144,7 +156,8 @@ class ContractDetails {
           mapEquals(other.states, states) &&
           other.specOrigin == specOrigin &&
           other.serviceId == serviceId &&
-          other.auditName == auditName;
+          other.auditName == auditName &&
+          other.deliveredFingerprint == deliveredFingerprint;
 
   @override
   int get hashCode => Object.hash(
@@ -156,6 +169,7 @@ class ContractDetails {
     specOrigin,
     serviceId,
     auditName,
+    deliveredFingerprint,
   );
 }
 

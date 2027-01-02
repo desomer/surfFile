@@ -180,7 +180,7 @@ class QaBddTddPhilosophyHelpDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 border: Border(bottom: BorderSide(color: colors.outlineVariant)),
               ),
               child: Row(
@@ -543,7 +543,7 @@ class QaBddTddPhilosophyHelpDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 border: Border(top: BorderSide(color: colors.outlineVariant)),
               ),
               child: Row(
@@ -592,7 +592,7 @@ class _PhilosophyPillarCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: isHighlighted
             ? accentColor.withValues(alpha: 0.08)
-            : colors.surfaceContainerLowest,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isHighlighted

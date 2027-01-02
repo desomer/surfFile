@@ -12,6 +12,7 @@ import 'package:shortid/shortid.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/system_capability.dart';
+import '../../spec_forge_glass.dart';
 import 'capability_map_tab.dart';
 
 final RegExp _capCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
@@ -1753,7 +1754,7 @@ class _EnterpriseCapabilityEditorDialogState
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.6),

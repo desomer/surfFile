@@ -18,6 +18,7 @@ import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../services/ux_super_designer_preview_service.dart';
+import '../spec_forge_glass.dart';
 import 'ux_super_designer_ai_context_dialog.dart';
 
 /// Affiche la modale d'aperçu `SuperDesigner` pour l'écran [screen] de [project].
@@ -581,7 +582,7 @@ class _UxSuperDesignerPreviewDialogState
   ) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Wrap(
         spacing: 10,
         runSpacing: 6,

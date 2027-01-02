@@ -1577,6 +1577,7 @@ class _ImpactFindingDialogState extends State<_ImpactFindingDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           DropdownButtonFormField<ImpactTargetKind>(
+            isExpanded: true,
             initialValue: _kind,
             decoration: const InputDecoration(labelText: 'Catégorie'),
             items: [
@@ -1621,6 +1622,7 @@ class _ImpactFindingDialogState extends State<_ImpactFindingDialog> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<ImpactLevel>(
+                  isExpanded: true,
                   initialValue: _level,
                   decoration: const InputDecoration(
                     labelText: 'Niveau d’impact',
@@ -1637,6 +1639,7 @@ class _ImpactFindingDialogState extends State<_ImpactFindingDialog> {
               const SizedBox(width: 10),
               Expanded(
                 child: DropdownButtonFormField<ImpactActionType>(
+                  isExpanded: true,
                   initialValue: _action,
                   decoration: const InputDecoration(
                     labelText: 'Action recommandée',
@@ -1798,6 +1801,7 @@ class _ArchitectureSimilarityDialogState
         mainAxisSize: MainAxisSize.min,
         children: [
           DropdownButtonFormField<ArchitectureSimilarityCategory>(
+            isExpanded: true,
             initialValue: _category,
             decoration: const InputDecoration(labelText: 'Axe d’architecture'),
             items: [

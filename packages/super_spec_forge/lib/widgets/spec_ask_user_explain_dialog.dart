@@ -233,7 +233,7 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
             Container(
               padding: const EdgeInsets.fromLTRB(20, 14, 14, 12),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 border: Border(
                   bottom: BorderSide(color: colors.outlineVariant),
                 ),
@@ -352,7 +352,7 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: colors.surface,
+                                        color: SpecForgeGlass.fill(colors),
                                         borderRadius: BorderRadius.circular(8),
                                         border: Border.all(
                                           color: colors.outlineVariant,
@@ -371,7 +371,7 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: colors.surface,
+                                        color: SpecForgeGlass.fill(colors),
                                         borderRadius: BorderRadius.circular(8),
                                         border: Border.all(
                                           color: colors.outlineVariant,
@@ -389,7 +389,7 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
                                       vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: colors.surface,
+                                      color: SpecForgeGlass.fill(colors),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(
                                         color: colors.outlineVariant,

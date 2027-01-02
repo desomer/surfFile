@@ -1613,6 +1613,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
           spacing: 10,
           children: [
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: choices.contains(_method) ? _method : choices.first,
               decoration: InputDecoration(
                 labelText: _isAsync
@@ -1642,6 +1643,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
               ),
             if (widget.backendServices.isNotEmpty)
               DropdownButtonFormField<String?>(
+                isExpanded: true,
                 key: const ValueKey('outbound-meta-owner-service-dropdown'),
                 initialValue: _ownerServiceId,
                 decoration: const InputDecoration(
@@ -1661,6 +1663,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                 onChanged: (v) => setState(() => _ownerServiceId = v),
               ),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: widget.services.any((s) => s.id == _serviceId)
                   ? _serviceId!
                   : '',
@@ -1725,6 +1728,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
             ),
             for (final stage in ContractStage.values)
               DropdownButtonFormField<ContractStatus>(
+                isExpanded: true,
                 initialValue: _states[stage] ?? ContractStatus.pending,
                 decoration: InputDecoration(
                   labelText: contractStageLabels[stage],

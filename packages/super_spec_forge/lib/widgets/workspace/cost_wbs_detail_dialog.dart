@@ -1685,7 +1685,7 @@ class _MetricTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlight
             ? colors.primaryContainer.withValues(alpha: 0.6)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: highlight ? colors.primary : colors.outlineVariant,
@@ -4696,7 +4696,7 @@ class _ComplexityAxisTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: isEmpty
             ? colors.surfaceContainerLow.withValues(alpha: 0.5)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: isEmpty ? 0.45 : 0.85),
@@ -5128,7 +5128,7 @@ class _SiImpactedAssetRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: asset.maxImpactLevel == ImpactLevel.high

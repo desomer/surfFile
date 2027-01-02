@@ -299,7 +299,7 @@ class _CostCalculationHelpDialogState extends State<CostCalculationHelpDialog> {
     final stage = _selectedStage;
     return Container(
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: colors.outlineVariant),
       ),
@@ -762,7 +762,7 @@ class _CostHelpTopicCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: colors.surface,
+              color: SpecForgeGlass.fill(colors),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: colors.outlineVariant),
             ),

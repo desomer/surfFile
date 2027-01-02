@@ -1916,6 +1916,7 @@ class _FieldMappingRuleDialogState extends State<_FieldMappingRuleDialog> {
         children: [
           if (widget.isRequestMode)
             DropdownButtonFormField<OutboundFieldSourceKind>(
+              isExpanded: true,
               initialValue: _sourceKind,
               decoration: const InputDecoration(
                 labelText: 'Origine de la valeur',
@@ -1972,6 +1973,7 @@ class _FieldMappingRuleDialogState extends State<_FieldMappingRuleDialog> {
             ),
           ),
           DropdownButtonFormField<OutboundTransformKind>(
+            isExpanded: true,
             initialValue: _transformKind,
             decoration: const InputDecoration(
               labelText: 'Transformation',

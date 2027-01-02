@@ -1414,6 +1414,7 @@ class _BuildPromptGroupCard extends StatelessWidget {
                   ContractPhaseStatusStrip(
                     keyPrefix: 'build-prompt-group-phase-$keySlug',
                     states: item.states,
+                    isModifiedSinceDelivery: item.isModifiedSinceDelivery,
                     iconSize: 15,
                     onStageTap: onStageTap,
                   ),

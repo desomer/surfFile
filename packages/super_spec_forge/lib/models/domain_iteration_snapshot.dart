@@ -12,6 +12,7 @@ import 'domain_contracts.dart';
 import 'domain_layer_spec.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
+import '../services/contract_delivery_tracker.dart';
 
 /// Nature d'un artefact photographié dans un [DomainIterationSnapshot].
 enum SnapshotArtifactKind {
@@ -546,7 +547,7 @@ class DomainIterationSnapshot {
               contracts.businessRulesFor(node),
             ),
           );
-          if (detail.states[ContractStage.delivery] != ContractStatus.done) {
+          if (!contracts.isDelivered(node.id)) {
             undelivered.add(
               SnapshotUndeliveredArtifact(
                 kind: SnapshotArtifactKind.model,

@@ -35,6 +35,7 @@ import '../models/value_object_spec.dart';
 import '../services/architecture_plan_builder.dart';
 import '../services/context_map_coherence_analyzer.dart';
 import '../services/context_map_sync_service.dart';
+import '../services/contract_delivery_tracker.dart';
 import '../services/frontend_navigation_diagnostics.dart';
 import '../services/glossary_governance_analyzer.dart';
 import '../services/project_audit_analyzer.dart';
@@ -3305,7 +3306,10 @@ abstract final class DesignArchitectureToolExecutor {
         }
 
         for (final st in ContractStage.values) {
-          final status = detail.states[st] ?? ContractStatus.pending;
+          final status = st == ContractStage.delivery &&
+                  contracts.isModifiedSinceDelivery(entry.id)
+              ? ContractStatus.inProgress
+              : detail.states[st] ?? ContractStatus.pending;
           if (status == ContractStatus.done) {
             stageDoneCount[st] = stageDoneCount[st]! + 1;
           } else if (status == ContractStatus.inProgress) {

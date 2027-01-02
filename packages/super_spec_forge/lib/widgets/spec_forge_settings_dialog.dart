@@ -21,6 +21,7 @@ import '../services/search/embedding_provider.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_page_visibility_tab.dart';
 import 'spec_forge_sqlite_index_tab.dart';
 import 'spec_workspace_selector_dialog.dart';
@@ -719,7 +720,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog> {
         children: [
           Container(
             key: const ValueKey('spec-forge-settings-menu'),
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Wrap(spacing: 4, runSpacing: 4, children: entries),
           ),
@@ -734,7 +735,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog> {
           key: const ValueKey('spec-forge-settings-menu'),
           width: 264,
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(right: BorderSide(color: colors.outlineVariant)),
           ),
           child: SingleChildScrollView(

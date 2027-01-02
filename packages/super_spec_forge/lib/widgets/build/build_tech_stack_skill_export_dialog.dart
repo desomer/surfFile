@@ -319,7 +319,7 @@ class _BuildTechStackSkillExportDialogState
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        color: SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: colors.outlineVariant.withValues(alpha: 0.7),

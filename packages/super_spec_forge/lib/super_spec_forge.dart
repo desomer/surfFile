@@ -174,6 +174,7 @@ export 'services/business_objects_workspace_cache.dart';
 export 'services/closed_feature_guard.dart';
 export 'services/company_glossary_store.dart';
 export 'services/contract_rename_service.dart';
+export 'services/contract_delivery_tracker.dart';
 export 'services/contract_usage_resolver.dart';
 export 'services/endpoint_usecase_links_resolver.dart';
 export 'services/context_map_coherence_analyzer.dart';

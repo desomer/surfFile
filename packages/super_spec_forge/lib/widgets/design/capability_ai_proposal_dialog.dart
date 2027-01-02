@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/system_capability.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
 /// Retourne une couleur sémantique adaptée au type stratégique DDD.
@@ -613,7 +614,7 @@ class _CapabilityAiProposalDialogState
     );
     void toggle() => _toggleSubCapability(parent, proposal, !isChecked);
     return Material(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       clipBehavior: Clip.antiAlias,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(

@@ -544,6 +544,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<CostRunCategory>(
+                isExpanded: true,
                 initialValue: category,
                 decoration: const InputDecoration(labelText: 'Catégorie'),
                 items: [
@@ -559,6 +560,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<CostEnvironmentScope>(
+                      isExpanded: true,
                       initialValue: env,
                       decoration: const InputDecoration(
                         labelText: 'Environnement',
@@ -575,6 +577,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<CostBillingCycle>(
+                      isExpanded: true,
                       initialValue: cycle,
                       decoration: const InputDecoration(labelText: 'Cycle'),
                       items: [

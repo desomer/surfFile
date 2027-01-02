@@ -16,6 +16,7 @@ import '../../models/domain_contracts.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import 'design_pattern_picker_dialog.dart';
 
 /// Bouton icône **JS** stylisé (fond et bordure ambre) utilisé pour ouvrir
@@ -399,7 +400,7 @@ class _PureJsPreviewDialogState extends State<_PureJsPreviewDialog> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Column(
@@ -611,7 +612,7 @@ class _PureJsPreviewDialogState extends State<_PureJsPreviewDialog> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -653,7 +654,7 @@ class _PureJsPreviewDialogState extends State<_PureJsPreviewDialog> {
               : Container(
                   color: isDark
                       ? const Color(0xFF0D1117)
-                      : colors.surfaceContainerLowest,
+                      : SpecForgeGlass.fill(colors),
                   padding: const EdgeInsets.all(8),
                   child: CodeEditor(
                     key: ValueKey('js-preview-code-editor-${widget.cacheKey}'),
@@ -674,7 +675,7 @@ class _PureJsPreviewDialogState extends State<_PureJsPreviewDialog> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -735,7 +736,7 @@ class _PureJsPreviewDialogState extends State<_PureJsPreviewDialog> {
           child: Container(
             color: isDark
                 ? const Color(0xFF0B1120)
-                : colors.surfaceContainerLow,
+                : SpecForgeGlass.fill(colors),
             child: run == null
                 ? Center(
                     child: Padding(

@@ -2628,6 +2628,7 @@ class _ExposedApiDialogState extends State<_ExposedApiDialog> {
             ),
             if (services.isNotEmpty)
               DropdownButtonFormField<String?>(
+                isExpanded: true,
                 initialValue: services.any((s) => s.id == _ownerServiceId)
                     ? _ownerServiceId
                     : null,
@@ -2790,6 +2791,7 @@ class _PublishedEventDialogState extends State<_PublishedEventDialog> {
             ),
             if (services.isNotEmpty)
               DropdownButtonFormField<String?>(
+                isExpanded: true,
                 initialValue: services.any((s) => s.id == _ownerServiceId)
                     ? _ownerServiceId
                     : null,

@@ -197,7 +197,7 @@ class _ModelPreferencesDialogState extends State<_ModelPreferencesDialog> {
             children: [
               Container(
                 padding: const EdgeInsets.fromLTRB(20, 14, 14, 10),
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 child: Row(
                   children: [
                     Icon(Icons.tune_rounded, color: colors.primary),
@@ -264,7 +264,7 @@ class _ModelPreferencesDialogState extends State<_ModelPreferencesDialog> {
                   vertical: 12,
                 ),
                 decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
+                  color: SpecForgeGlass.fill(colors),
                   border: Border(top: BorderSide(color: colors.outlineVariant)),
                 ),
                 child: Wrap(
